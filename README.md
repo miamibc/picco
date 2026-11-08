@@ -393,6 +393,9 @@ in the viewer and the slideshow are always on a dark background.
 once. Translations are gettext `.po` files in `crates/picco/po`; how to add a
 language is in `crates/picco/po/README.md`.
 
+What Picco offers for keyboard, screen reader and zoom users, what is still
+missing, and how to report a barrier: [ACCESSIBILITY.md](ACCESSIBILITY.md).
+
 ## Where things are stored
 
 - `.picasa.ini` in every folder — stars, captions, edits (compatible with

@@ -1,0 +1,49 @@
+name: Accessibility barrier
+description: Something in Picco is hard or impossible to use with the keyboard, a screen reader, zoom or other assistive technology
+labels: [accessibility]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for telling us. You don't need to know the cause, just what got in the way.
+  - type: textarea
+    id: what
+    attributes:
+      label: What you wanted to do and what got in the way
+    validations:
+      required: true
+  - type: dropdown
+    id: severity
+    attributes:
+      label: How much does it get in the way
+      options:
+        - I can't do it at all
+        - I can do it, but only in a roundabout way
+        - It's annoying or inconsistent
+        - Small thing
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options: [Linux, Windows, macOS]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Picco version
+      description: Shown in Help → About.
+    validations:
+      required: true
+  - type: input
+    id: technology
+    attributes:
+      label: Assistive technology
+      description: Screen reader, magnifier, keyboard only, voice control… and its version.
+      placeholder: Orca 47, NVDA 2025.1, VoiceOver, keyboard only
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: A screen recording or screenshot helps too, if you can make one.
