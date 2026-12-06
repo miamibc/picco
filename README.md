@@ -142,6 +142,9 @@ tests), `make testdata` (a test library in `testdata/library`, see
 
 ### Library
 
+- At the top: the menu button (**☰**: File, Edit, View, Picture, Create, Tools,
+  Help — the menus below are all there), Picco and the current section, the
+  search, **All / Starred / Video** and the thumbnail size.
 - On the left are **Starred Photos** (every starred photo), **Albums**
   (Picasa albums), **Timeline** (by year and month taken), **Places** (photos
   with GPS, grouped by place: the nearest city, otherwise the country, sea or
@@ -168,7 +171,7 @@ tests), `make testdata` (a test library in `testdata/library`, see
   tray (or on the selection if the tray is empty); **Unhold** takes photos out
   of it, **Clear** empties it. A **Photo Tray** section appears on the left. No
   files are moved.
-- Thumbnail size: **View → Thumbnail size** or **Ctrl+wheel** over the photos
+- Thumbnail size: the slider at the top right or **Ctrl+wheel** over the photos
   (pinch on a touchpad); **Ctrl+1** / **Ctrl+2** — small and normal.
 - The wheel scrolls the thumbnails with some weight: they glide on a little
   and spring back at the top and bottom (**Tools → Options… → Animations**
@@ -225,7 +228,7 @@ tests), `make testdata` (a test library in `testdata/library`, see
 - **Home/End** — the first and the last photo. **F** or **F11** (or the full-screen button) —
   full screen: only the photo, no menu or panels; arrows, wheel and zoom work,
   **Esc**, **F** or **F11** leaves.
-- **Search** (the field at the top right, **Ctrl+F**) looks through the whole
+- **Search** (the field at the top, **Ctrl+F**) looks through the whole
   library: file and folder names, captions, keywords.
 - The status bar at the bottom right: name, date taken and size of the photo
   under the cursor (or the selected one), and for several photos — how many
@@ -233,9 +236,9 @@ tests), `make testdata` (a test library in `testdata/library`, see
   shows how many have been found so far.
 - Badges in the corner of a thumbnail: **✏** — the photo has edits, **📍** —
   it is known where it was taken (the tooltip says the same).
-- The **★** button next to the search shows only starred photos, **▶** — only
-  videos.
-- **View**: thumbnail size, captions under them (file name, caption, tags),
+- **Starred** next to the search shows only starred photos, **Video** — only
+  videos, **All** — everything again.
+- **View**: captions under the thumbnails (file name, caption, tags),
   sorting (by date taken — the default —, name, size, reversed), showing
   hidden photos, the Photo Tray, slideshow. A file without a date taken sorts
   by the date in its name (`IMG_20220421_153012`), else by the earlier of its

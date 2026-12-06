@@ -48,6 +48,13 @@ impl Drop for Fixture {
     }
 }
 
+/// Opens one of the menus under the menu button: File, Edit, View and so on.
+fn open_menu(harness: &mut Harness<'_, PiccoApp>, name: &str) {
+    harness.get_by_label("Menu").click();
+    harness.run_steps(2);
+    harness.get_by_label(name).click();
+}
+
 fn harness(dir: &Path) -> Harness<'static, PiccoApp> {
     let dir = dir.to_path_buf();
     Harness::builder().with_size([1000.0, 800.0]).build_eframe(move |cc| PiccoApp::new(&cc.egui_ctx, vec![dir], false))
@@ -167,7 +174,7 @@ fn trash_question_can_be_turned_off() {
     harness.run_steps(2);
 
     // Options turns it off, and back on.
-    harness.get_by_label("Tools").click();
+    open_menu(&mut harness, "Tools");
     harness.run_steps(2);
     harness.get_by_label("Options…").click();
     harness.run_steps(3);
@@ -638,7 +645,7 @@ fn home_end_and_full_screen_in_viewer() {
     harness.step();
     assert!(!harness.state().is_full_screen());
     assert!(harness.state().is_viewing());
-    harness.get_by_label("File");
+    harness.get_by_label("Menu");
 
     harness.get_by_label("Full screen (F or F11; Esc to leave)").click();
     harness.step();
@@ -1303,13 +1310,13 @@ fn only_videos_filter() {
     harness.state_mut().select_folder(0);
     harness.step();
     assert_eq!(harness.state().listing_names().len(), 4);
-    harness.get_by_label("Only videos").click();
+    harness.get_by_label("Video").click();
     harness.step();
     harness.step();
     assert_eq!(harness.state().listing_names(), ["clip.mp4"]);
     harness.get_by_label("Holiday, 1 video  ·  October 2026");
     assert!(harness.query_by_label("a.png").is_none(), "photos are hidden from the grid too");
-    harness.get_by_label("Only videos").click();
+    harness.get_by_label("All").click();
     harness.step();
     assert_eq!(harness.state().listing_names().len(), 4);
 }
@@ -1500,7 +1507,7 @@ fn keyboard_shortcuts_window() {
     let mut harness = harness(&fixture.dir);
     harness.state_mut().show_tray(true);
     wait_until(&mut harness, "the folder scan", |app| app.folder_count() == 1);
-    harness.get_by_label("Help").click();
+    open_menu(&mut harness, "Help");
     harness.step();
     harness.step();
     harness.get_by_label("Keyboard Shortcuts").click();
@@ -1522,7 +1529,7 @@ fn about_window_shows_the_logo() {
     let fixture = Fixture::new("about");
     let mut harness = harness(&fixture.dir);
     wait_until(&mut harness, "the folder scan", |app| app.folder_count() == 1);
-    harness.get_by_label("Help").click();
+    open_menu(&mut harness, "Help");
     harness.step();
     harness.step();
     harness.get_by_label("About Picco").click();
@@ -1542,7 +1549,7 @@ fn light_theme_in_options() {
     let fixture = Fixture::new("theme");
     let mut harness = harness(&fixture.dir);
     wait_until(&mut harness, "the folder scan", |app| app.folder_count() == 1);
-    harness.get_by_label("Tools").click();
+    open_menu(&mut harness, "Tools");
     harness.step();
     harness.step();
     harness.get_by_label("Options…").click();
@@ -2270,7 +2277,7 @@ fn save_revert_export_and_rename_from_menus() {
     harness.step();
     let original = std::fs::read(fixture.dir.join("b.png")).unwrap();
 
-    harness.get_by_label("File").click();
+    open_menu(&mut harness, "File");
     harness.step();
     harness.step();
     harness.get_by_label("Save").click();
@@ -2281,7 +2288,7 @@ fn save_revert_export_and_rename_from_menus() {
     let p = saved.get_pixel(5, 5).0;
     assert!(p[0] == p[1] && p[1] == p[2], "saved file is B&W: {p:?}");
 
-    harness.get_by_label("File").click();
+    open_menu(&mut harness, "File");
     harness.step();
     harness.step();
     harness.get_by_label("Revert").click();
@@ -2546,7 +2553,7 @@ fn albums_create_open_add_and_remove() {
     // Add a second photo through Picture > Add to Album.
     harness.get_by_label("c.png").click();
     harness.step();
-    harness.get_by_label("Picture").click();
+    open_menu(&mut harness, "Picture");
     harness.step();
     harness.step();
     harness.get_by_label("Add to Album").hover();
@@ -2561,7 +2568,7 @@ fn albums_create_open_add_and_remove() {
     assert_eq!(harness.state().listing_names(), ["a.png", "c.png"]);
     harness.get_by_label("a.png").click();
     harness.step();
-    harness.get_by_label("File").click();
+    open_menu(&mut harness, "File");
     harness.step();
     harness.step();
     harness.get_by_label("Remove from Album").click();
@@ -2618,7 +2625,7 @@ fn tools_duplicates_folder_manager_and_options() {
     let mut harness = harness(&fixture.dir);
     wait_until(&mut harness, "the folder scan", |app| app.folder_count() == 2);
 
-    harness.get_by_label("Tools").click();
+    open_menu(&mut harness, "Tools");
     harness.step();
     harness.step();
     harness.get_by_label("Show Duplicate Files").click();
@@ -2627,7 +2634,7 @@ fn tools_duplicates_folder_manager_and_options() {
     assert!(harness.state().status_text().contains("1 group"), "{}", harness.state().status_text());
     assert_eq!(harness.state().listing_names(), ["a.png", "a again.png"]);
 
-    harness.get_by_label("Tools").click();
+    open_menu(&mut harness, "Tools");
     harness.step();
     harness.step();
     harness.get_by_label("Options…").click();
@@ -2636,7 +2643,7 @@ fn tools_duplicates_folder_manager_and_options() {
     harness.get_by_label("Clear Thumbnail Cache");
     screenshot(&mut harness, "options");
 
-    harness.get_by_label("File").click();
+    open_menu(&mut harness, "File");
     harness.step();
     harness.step();
     harness.get_by_label("Add Folder to Picco…").click();
@@ -2719,7 +2726,7 @@ fn create_movie_from_selection() {
     wait_until(&mut harness, "the folder scan", |app| app.folder_count() == 1);
     harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
     harness.step();
-    harness.get_by_label("Create").click();
+    open_menu(&mut harness, "Create");
     harness.step();
     harness.step();
     harness.get_by_label("Movie…").click();
@@ -2755,7 +2762,7 @@ fn picture_collage_previews_saves_and_files_into_album() {
     wait_until(&mut harness, "the folder scan", |app| app.folder_count() == 1);
     harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
     harness.step();
-    harness.get_by_label("Create").click();
+    open_menu(&mut harness, "Create");
     harness.step();
     harness.step();
     harness.get_by_label("Picture Collage…").click();
@@ -2803,6 +2810,8 @@ fn speaks_russian() {
     wait_until(&mut harness, "the folder scan", |app| app.folder_count() == 1);
     harness.get_by_label("Библиотека");
     harness.get_by_label("Holiday, 4 фотографии  ·  Октябрь 2026");
+    harness.get_by_label("Меню").click();
+    harness.run_steps(2);
     harness.get_by_label("Файл").click();
     harness.step();
     harness.step();
@@ -2832,7 +2841,7 @@ fn options_switch_animations_and_language() {
     let _english = English;
     let mut harness = harness(&fixture.dir);
     wait_until(&mut harness, "the folder scan", |app| app.folder_count() == 1);
-    harness.get_by_label("Tools").click();
+    open_menu(&mut harness, "Tools");
     harness.step();
     harness.step();
     harness.get_by_label("Options…").click();
@@ -2876,7 +2885,7 @@ fn photo_tray_is_hidden_until_shown() {
     harness.step();
     assert_eq!(harness.state().tray_len(), 0, "Ctrl+H does nothing");
 
-    harness.get_by_label("View").click();
+    open_menu(&mut harness, "View");
     harness.step();
     harness.step();
     harness.get_by_label("Photo Tray").click();
@@ -3188,7 +3197,9 @@ fn website_shots() {
     let key = harness.state().place_keys()[0].clone();
     harness.state_mut().open_place(&key);
     harness.step();
-    harness.get_by_label("Places").click();
+    // The section of the left panel, below the top bar's "Places".
+    let section = harness.get_all_by_label("Places").max_by(|a, b| a.rect().top().total_cmp(&b.rect().top()));
+    section.expect("the Places section").click();
     harness.run();
     wait_until(&mut harness, "thumbnails", |app| app.thumbnails_pending() == 0);
     shot(&mut harness, "picco-4");
@@ -3199,7 +3210,7 @@ fn website_shots() {
     wait_until(&mut harness, "thumbnails", |app| app.thumbnails_pending() == 0);
     harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
     harness.step();
-    harness.get_by_label("Create").click();
+    open_menu(&mut harness, "Create");
     harness.step();
     harness.step();
     harness.get_by_label("Picture Collage…").click();

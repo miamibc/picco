@@ -20,6 +20,13 @@ pub fn icon() -> egui::IconData {
     egui::IconData { rgba, width, height }
 }
 
+/// The logo alone, small, for the top bar.
+pub fn mark(ctx: &egui::Context) -> egui::TextureHandle {
+    let (width, height, rgba) = decode(ICON);
+    let image = egui::ColorImage::from_rgba_unmultiplied([width as usize, height as usize], &rgba);
+    ctx.load_texture("picco-mark", image, egui::TextureOptions::LINEAR)
+}
+
 /// The logo with the name, for Help → About.
 pub fn with_title(ctx: &egui::Context) -> egui::TextureHandle {
     let (width, height, rgba) = decode(WITH_TITLE);

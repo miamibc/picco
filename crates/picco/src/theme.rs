@@ -308,7 +308,12 @@ pub fn panel_frame(p: &Palette) -> egui::Frame {
     egui::Frame::new().fill(p.panel).inner_margin(egui::Margin::symmetric(8, 4))
 }
 
-/// The frame of bars around the photo in the viewer: the photo's backdrop.
+/// The frame of the bar at the top of the window, 56 points high.
+pub fn top_bar_frame(p: &Palette) -> egui::Frame {
+    egui::Frame::new().fill(p.panel).inner_margin(egui::Margin::symmetric(16, 8))
+}
+
+/// The frame of the bars around the photo in the viewer: the photo's backdrop.
 pub fn stage_frame(p: &Palette) -> egui::Frame {
     egui::Frame::new().fill(p.stage).inner_margin(egui::Margin::symmetric(8, 4))
 }

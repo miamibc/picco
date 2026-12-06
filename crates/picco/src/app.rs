@@ -196,6 +196,8 @@ pub struct PiccoApp {
     show_about: bool,
     /// The logo with the name; loaded the first time About opens.
     logo: Option<egui::TextureHandle>,
+    /// The small logo in the top bar.
+    mark: Option<egui::TextureHandle>,
     show_shortcuts: bool,
     status: String,
     /// Light, dark, or as the system says.
@@ -302,6 +304,7 @@ impl PiccoApp {
             confirm_move: None,
             show_about: false,
             logo: None,
+            mark: None,
             show_shortcuts: false,
             status: String::new(),
             persist_settings,
@@ -1883,120 +1886,240 @@ impl PiccoApp {
         self.search.clear();
     }
 
-    fn menu_bar(&mut self, ui: &mut egui::Ui) {
-        egui::MenuBar::new().ui(ui, |ui| {
-            ui.menu_button(tr!("File"), |ui| {
-                if ui.button(tr!("Add Folder to Picco…")).clicked() {
-                    self.open_folder_manager();
-                }
-                if ui.button(tr!("Rescan Folders")).clicked() {
-                    self.rescan(ui.ctx());
-                }
-                ui.separator();
-                let any = !self.targets().is_empty();
-                ui.add_enabled_ui(any, |ui| self.file_menu(ui));
-                ui.separator();
-                if ui.button(tr!("Exit")).clicked() {
-                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
-                }
+    /// The bar at the top: the menu, the logo with the section, and in the
+    /// library the search, what to show and the thumbnail size.
+    fn top_bar(&mut self, ui: &mut egui::Ui) {
+        let p = crate::theme::palette(ui);
+        ui.horizontal(|ui| {
+            ui.set_min_height(40.0);
+            let button =
+                egui::Button::new(icons::atom(icons::MENU)).frame_when_inactive(false).min_size(egui::vec2(36.0, 36.0));
+            let (menu, _) = egui::containers::menu::MenuButton::from_button(button).ui(ui, |ui| self.app_menu(ui));
+            icons::named(menu, tr!("Menu"));
+            let mark = self.mark.get_or_insert_with(|| crate::logo::mark(ui.ctx()));
+            ui.add(egui::Image::new((mark.id(), egui::vec2(24.0, 24.0))));
+            ui.label(egui::RichText::new("Picco").font(crate::theme::weight(crate::theme::SEMIBOLD, 15.0)));
+            ui.label(egui::RichText::new("/").color(p.text_faint));
+            ui.add(egui::Label::new(egui::RichText::new(self.section_name()).color(p.text_soft)).truncate());
+            if self.view != View::Library {
+                return;
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                ui.label(egui::RichText::new(icons::SQUARE).font(icons::font(18.0)).color(p.text_faint));
+                ui.spacing_mut().slider_width = 110.0;
+                let slider = egui::Slider::new(&mut self.thumb_size, MIN_THUMB..=MAX_THUMB).show_value(false);
+                icons::named(ui.add(slider), tr!("Thumbnail size"));
+                ui.label(egui::RichText::new(icons::GRID).font(icons::font(14.0)).color(p.text_faint));
+                ui.add_space(4.0);
+                self.show_switch(ui, &p);
+                // The search sits in the middle of the room left.
+                let width = ui.available_width().min(460.0);
+                ui.add_space((ui.available_width() - width) / 2.0);
+                self.search_field(ui, &p, width);
             });
-            ui.menu_button(tr!("Edit"), |ui| {
-                if ui.button(tr!("Select All")).on_hover_text("Ctrl+A").clicked() {
-                    self.select_all();
+        });
+    }
+
+    /// Where in the library we are, for the top bar.
+    fn section_name(&self) -> String {
+        if !self.search.trim().is_empty() {
+            return tr!("Search results").into();
+        }
+        match &self.source {
+            Some(Source::Starred) => tr!("Starred Photos").into(),
+            Some(Source::Tray) => tr!("Photo Tray").into(),
+            Some(Source::Album(_)) => tr!("Albums").into(),
+            Some(Source::Month(_)) => tr!("Timeline").into(),
+            Some(Source::Place(_)) => tr!("Places").into(),
+            Some(Source::Duplicates) => tr!("Duplicate Files").into(),
+            Some(Source::Folder(_)) | None => tr!("Folders").into(),
+        }
+    }
+
+    /// All photos, starred only or videos only, as one switch.
+    fn show_switch(&mut self, ui: &mut egui::Ui, p: &crate::theme::Palette) {
+        let frame = egui::Frame::new()
+            .fill(p.field)
+            .stroke(egui::Stroke::new(1.0, p.float_line))
+            .corner_radius(9)
+            .inner_margin(3);
+        frame.show(ui, |ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            ui.spacing_mut().button_padding = egui::vec2(10.0, 5.0);
+            ui.visuals_mut().selection.bg_fill = p.picked;
+            ui.visuals_mut().selection.stroke.color = p.text;
+            // Right to left, as the bar is laid out.
+            let all = !self.starred_only && !self.videos_only;
+            if ui.add(egui::Button::selectable(self.videos_only, (icons::atom(icons::VIDEO), tr!("Video")))).clicked() {
+                (self.starred_only, self.videos_only) = (false, true);
+            }
+            let star = (icons::atom_in(icons::STAR, p.star), tr!("Starred"));
+            if ui.add(egui::Button::selectable(self.starred_only, star)).clicked() {
+                (self.starred_only, self.videos_only) = (true, false);
+            }
+            if ui.add(egui::Button::selectable(all, tr!("All"))).clicked() {
+                (self.starred_only, self.videos_only) = (false, false);
+            }
+        });
+    }
+
+    fn search_field(&mut self, ui: &mut egui::Ui, p: &crate::theme::Palette, width: f32) {
+        let frame = egui::Frame::new()
+            .fill(p.field)
+            .stroke(egui::Stroke::new(1.0, p.float_line))
+            .corner_radius(9)
+            .inner_margin(egui::Margin { left: 12, right: 8, top: 0, bottom: 0 });
+        frame.show(ui, |ui| {
+            let size = egui::vec2((width - 22.0).max(0.0), 34.0);
+            ui.allocate_ui_with_layout(size, egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                ui.label(egui::RichText::new(icons::SEARCH).font(icons::font(15.0)).color(p.text_faint));
+                let shortcut =
+                    ui.ctx().format_shortcut(&egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::F));
+                let keycap = ui.painter().layout_no_wrap(
+                    shortcut.replace('+', " "),
+                    egui::FontId::proportional(11.0),
+                    p.text_faint,
+                );
+                let keycap_size = keycap.size() + egui::vec2(12.0, 4.0);
+                let keycap_width = keycap_size.x + 8.0;
+                let search = ui.add(
+                    egui::TextEdit::singleline(&mut self.search)
+                        .hint_text(tr!("File name, folder, caption, tag"))
+                        .frame(egui::Frame::NONE)
+                        .desired_width((ui.available_width() - keycap_width).max(40.0)),
+                );
+                search.widget_info(|| egui::WidgetInfo::text_edit(true, "", &self.search, tr!("Search")));
+                if self.focus_search {
+                    search.request_focus();
+                    self.focus_search = false;
                 }
-                if ui.button(tr!("Invert Selection")).on_hover_text("Ctrl+I").clicked() {
-                    self.invert_selection();
+                if search.lost_focus() {
+                    // Enter confirms the search; it should not open a photo too.
+                    ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
                 }
-                if ui.button(tr!("Clear Selection")).on_hover_text("Ctrl+D").clicked() {
+                if search.changed() {
                     self.selection.clear();
+                    self.current = None;
                 }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let (rect, _) = ui.allocate_exact_size(keycap_size, egui::Sense::hover());
+                    let stroke = egui::Stroke::new(1.0, p.float_line);
+                    ui.painter().rect_stroke(rect, 5, stroke, egui::StrokeKind::Inside);
+                    ui.painter().galley(rect.center() - keycap.size() / 2.0, keycap, p.text_faint);
+                });
+            });
+        });
+    }
+
+    /// Everything the menu bar of old held, under the menu button.
+    fn app_menu(&mut self, ui: &mut egui::Ui) {
+        ui.menu_button(tr!("File"), |ui| {
+            if ui.button(tr!("Add Folder to Picco…")).clicked() {
+                self.open_folder_manager();
+            }
+            if ui.button(tr!("Rescan Folders")).clicked() {
+                self.rescan(ui.ctx());
+            }
+            ui.separator();
+            let any = !self.targets().is_empty();
+            ui.add_enabled_ui(any, |ui| self.file_menu(ui));
+            ui.separator();
+            if ui.button(tr!("Exit")).clicked() {
+                ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+        });
+        ui.menu_button(tr!("Edit"), |ui| {
+            if ui.button(tr!("Select All")).on_hover_text("Ctrl+A").clicked() {
+                self.select_all();
+            }
+            if ui.button(tr!("Invert Selection")).on_hover_text("Ctrl+I").clicked() {
+                self.invert_selection();
+            }
+            if ui.button(tr!("Clear Selection")).on_hover_text("Ctrl+D").clicked() {
+                self.selection.clear();
+            }
+            ui.separator();
+            let copy = ui.add_enabled(!self.targets().is_empty(), egui::Button::new(tr!("Copy")));
+            if copy.on_hover_text(tr!("Ctrl+C: copy the files, to paste into a chat or a folder")).clicked() {
+                self.copy_files();
+            }
+            if ui.add_enabled(self.current.is_some(), egui::Button::new(tr!("Copy All Effects"))).clicked() {
+                self.copy_effects();
+            }
+            if ui.add_enabled(self.copied_filters.is_some(), egui::Button::new(tr!("Paste All Effects"))).clicked() {
+                self.paste_effects();
+            }
+        });
+        ui.menu_button(tr!("View"), |ui| {
+            if ui.button(tr!("Slideshow")).on_hover_text("Ctrl+4").clicked() {
+                self.start_slideshow(ui.ctx());
+            }
+            ui.menu_button(tr!("Thumbnail Captions"), |ui| {
+                for (mode, label) in CaptionMode::ALL {
+                    ui.radio_value(&mut self.captions, mode, crate::i18n::tr(label));
+                }
+            });
+            ui.menu_button(tr!("Sort"), |ui| {
+                ui.radio_value(&mut self.sort_by, SortBy::Name, tr!("By Name"));
+                ui.radio_value(&mut self.sort_by, SortBy::Date, tr!("By Date Taken"));
+                ui.radio_value(&mut self.sort_by, SortBy::Size, tr!("By Size"));
+                let in_album = matches!(self.source, Some(Source::Album(_)));
+                ui.add_enabled_ui(in_album, |ui| {
+                    ui.radio_value(&mut self.sort_by, SortBy::Custom, tr!("Custom Order"))
+                        .on_hover_text(tr!("The album's own order: drag photos to arrange them"))
+                        .on_disabled_hover_text(tr!("Albums only"));
+                });
                 ui.separator();
-                let copy = ui.add_enabled(!self.targets().is_empty(), egui::Button::new(tr!("Copy")));
-                if copy.on_hover_text(tr!("Ctrl+C: copy the files, to paste into a chat or a folder")).clicked() {
-                    self.copy_files();
-                }
-                if ui.add_enabled(self.current.is_some(), egui::Button::new(tr!("Copy All Effects"))).clicked() {
-                    self.copy_effects();
-                }
-                if ui.add_enabled(self.copied_filters.is_some(), egui::Button::new(tr!("Paste All Effects"))).clicked()
-                {
-                    self.paste_effects();
-                }
+                ui.checkbox(&mut self.reverse, tr!("Reverse Order"));
             });
-            ui.menu_button(tr!("View"), |ui| {
-                if ui.button(tr!("Slideshow")).on_hover_text("Ctrl+4").clicked() {
-                    self.start_slideshow(ui.ctx());
-                }
-                ui.add(egui::Slider::new(&mut self.thumb_size, MIN_THUMB..=MAX_THUMB).text(tr!("Thumbnail size")));
-                ui.menu_button(tr!("Thumbnail Captions"), |ui| {
-                    for (mode, label) in CaptionMode::ALL {
-                        ui.radio_value(&mut self.captions, mode, crate::i18n::tr(label));
-                    }
-                });
-                ui.menu_button(tr!("Sort"), |ui| {
-                    ui.radio_value(&mut self.sort_by, SortBy::Name, tr!("By Name"));
-                    ui.radio_value(&mut self.sort_by, SortBy::Date, tr!("By Date Taken"));
-                    ui.radio_value(&mut self.sort_by, SortBy::Size, tr!("By Size"));
-                    let in_album = matches!(self.source, Some(Source::Album(_)));
-                    ui.add_enabled_ui(in_album, |ui| {
-                        ui.radio_value(&mut self.sort_by, SortBy::Custom, tr!("Custom Order"))
-                            .on_hover_text(tr!("The album's own order: drag photos to arrange them"))
-                            .on_disabled_hover_text(tr!("Albums only"));
-                    });
-                    ui.separator();
-                    ui.checkbox(&mut self.reverse, tr!("Reverse Order"));
-                });
-                ui.checkbox(&mut self.show_info, tr!("Properties and Tags")).on_hover_text("Alt+Enter, Ctrl+K");
-                ui.checkbox(&mut self.show_filmstrip, tr!("Filmstrip"))
-                    .on_hover_text(tr!("Neighbouring photos above the open one"));
-                ui.checkbox(&mut self.show_hidden, tr!("Hidden Pictures"));
-                if ui
-                    .checkbox(&mut self.show_tray, tr!("Photo Tray"))
-                    .on_hover_text(tr!("Hold photos from any folders to show, export or glue them together"))
-                    .changed()
-                    && !self.show_tray
-                    && self.source == Some(Source::Tray)
-                {
-                    self.select_source(Source::Starred);
-                }
-            });
-            ui.menu_button(tr!("Picture"), |ui| {
-                let any = !self.targets().is_empty();
-                ui.add_enabled_ui(any, |ui| self.picture_menu(ui));
-            });
-            ui.menu_button(tr!("Create"), |ui| {
-                let photos = self.targets().len();
-                if ui
-                    .add_enabled(photos > 0, egui::Button::new(tr!("Movie…")))
-                    .on_hover_text(tr!("From the selected photos"))
-                    .clicked()
-                {
-                    self.open_movie_dialog();
-                }
-                if ui
-                    .button(tr!("Picture Collage…"))
-                    .on_hover_text(tr!("From the selected photos, or all shown"))
-                    .clicked()
-                {
-                    self.open_collage(ui.ctx());
-                }
-            });
-            ui.menu_button(tr!("Tools"), |ui| {
-                if ui.button(tr!("Show Duplicate Files")).clicked() {
-                    self.find_duplicates(ui.ctx());
-                }
-                if ui.button(tr!("Options…")).clicked() {
-                    self.show_options = true;
-                }
-            });
-            ui.menu_button(tr!("Help"), |ui| {
-                if ui.button(tr!("Keyboard Shortcuts")).on_hover_text("F1").clicked() {
-                    self.show_shortcuts = true;
-                }
-                if ui.button(tr!("About Picco")).clicked() {
-                    self.show_about = true;
-                }
-            });
+            ui.checkbox(&mut self.show_info, tr!("Properties and Tags")).on_hover_text("Alt+Enter, Ctrl+K");
+            ui.checkbox(&mut self.show_filmstrip, tr!("Filmstrip"))
+                .on_hover_text(tr!("Neighbouring photos above the open one"));
+            ui.checkbox(&mut self.show_hidden, tr!("Hidden Pictures"));
+            if ui
+                .checkbox(&mut self.show_tray, tr!("Photo Tray"))
+                .on_hover_text(tr!("Hold photos from any folders to show, export or glue them together"))
+                .changed()
+                && !self.show_tray
+                && self.source == Some(Source::Tray)
+            {
+                self.select_source(Source::Starred);
+            }
+        });
+        ui.menu_button(tr!("Picture"), |ui| {
+            let any = !self.targets().is_empty();
+            ui.add_enabled_ui(any, |ui| self.picture_menu(ui));
+        });
+        ui.menu_button(tr!("Create"), |ui| {
+            let photos = self.targets().len();
+            if ui
+                .add_enabled(photos > 0, egui::Button::new(tr!("Movie…")))
+                .on_hover_text(tr!("From the selected photos"))
+                .clicked()
+            {
+                self.open_movie_dialog();
+            }
+            if ui.button(tr!("Picture Collage…")).on_hover_text(tr!("From the selected photos, or all shown")).clicked()
+            {
+                self.open_collage(ui.ctx());
+            }
+        });
+        ui.menu_button(tr!("Tools"), |ui| {
+            if ui.button(tr!("Show Duplicate Files")).clicked() {
+                self.find_duplicates(ui.ctx());
+            }
+            if ui.button(tr!("Options…")).clicked() {
+                self.show_options = true;
+            }
+        });
+        ui.menu_button(tr!("Help"), |ui| {
+            if ui.button(tr!("Keyboard Shortcuts")).on_hover_text("F1").clicked() {
+                self.show_shortcuts = true;
+            }
+            if ui.button(tr!("About Picco")).clicked() {
+                self.show_about = true;
+            }
         });
     }
 
@@ -3005,23 +3128,6 @@ impl PiccoApp {
                 None => {}
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let search = ui.add(
-                    egui::TextEdit::singleline(&mut self.search).hint_text(tr!("Search (Ctrl+F)")).desired_width(220.0),
-                );
-                if self.focus_search {
-                    search.request_focus();
-                    self.focus_search = false;
-                }
-                if search.lost_focus() {
-                    // Enter confirms the search; it should not open a photo too.
-                    ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
-                }
-                if search.changed() {
-                    self.selection.clear();
-                    self.current = None;
-                }
-                icons::toggle(ui, &mut self.videos_only, icons::VIDEO, tr!("Only videos"));
-                icons::toggle(ui, &mut self.starred_only, icons::STAR, tr!("Only starred photos"));
                 let count = self.selection.len();
                 if count > 1 {
                     ui.label(tr!("{n} selected", n = count));
@@ -4322,7 +4428,7 @@ impl eframe::App for PiccoApp {
             return;
         }
         let p = crate::theme::palette(ui);
-        egui::Panel::top("menu").frame(crate::theme::panel_frame(&p)).show(ui, |ui| self.menu_bar(ui));
+        egui::Panel::top("top_bar").frame(crate::theme::top_bar_frame(&p)).show(ui, |ui| self.top_bar(ui));
         egui::Panel::bottom("status").frame(crate::theme::panel_frame(&p)).show(ui, |ui| self.status_bar(ui));
         if ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Num4)) {
             self.start_slideshow(ui.ctx());

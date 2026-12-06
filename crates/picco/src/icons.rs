@@ -110,11 +110,3 @@ pub fn named(response: egui::Response, name: &str) -> egui::Response {
 pub fn button(ui: &mut egui::Ui, ch: char, name: &str) -> egui::Response {
     named(ui.add(egui::Button::new(atom(ch))), name)
 }
-
-/// A toggle showing only an icon, named `name` (see [`named`]).
-pub fn toggle(ui: &mut egui::Ui, on: &mut bool, ch: char, name: &str) -> egui::Response {
-    let response = ui.toggle_value(on, atom(ch));
-    let (enabled, selected) = (response.enabled(), *on);
-    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, selected, name));
-    response.on_hover_text(name)
-}
