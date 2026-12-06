@@ -395,6 +395,8 @@ The full list is also in the program itself: **Help → Keyboard Shortcuts**
 light. "As in the system" on Linux follows the desktop settings (the XDG
 portal: GNOME, KDE and others) and changes at once, without a restart. Photos
 in the viewer and the slideshow are always on a dark background.
+**Accent color** — sky (the default), amber, violet or mint — colours the
+selection, sliders and links.
 **Animations** turns the flying star and the scrolling with weight on or off.
 
 **Language**: as in the system (the default), English or Russian; it changes at

@@ -20,8 +20,6 @@ pub enum Accent {
     Mint,
 }
 
-// Picked in Options once it has the choice.
-#[allow(dead_code)]
 impl Accent {
     pub const ALL: [Accent; 4] = [Accent::Sky, Accent::Amber, Accent::Violet, Accent::Mint];
 
@@ -41,10 +39,10 @@ impl Accent {
     /// The name shown in Options, to be translated.
     pub fn label(self) -> &'static str {
         match self {
-            Accent::Sky => "Sky",
-            Accent::Amber => "Amber",
-            Accent::Violet => "Violet",
-            Accent::Mint => "Mint",
+            Accent::Sky => tr_mark!("Sky"),
+            Accent::Amber => tr_mark!("Amber"),
+            Accent::Violet => tr_mark!("Violet"),
+            Accent::Mint => tr_mark!("Mint"),
         }
     }
 
@@ -62,6 +60,29 @@ impl Accent {
             (Accent::Mint, false) => Color32::from_rgb(0x04, 0x78, 0x57),
         }
     }
+}
+
+/// Round swatches of the accents, the chosen one ringed; true when the
+/// choice changed.
+pub fn accent_picker(ui: &mut egui::Ui, chosen: &mut Accent) -> bool {
+    let dark = ui.visuals().dark_mode;
+    let mut changed = false;
+    for accent in Accent::ALL {
+        let (rect, response) = ui.allocate_exact_size(egui::vec2(24.0, 24.0), egui::Sense::click());
+        let name = crate::i18n::tr(accent.label());
+        let selected = *chosen == accent;
+        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, selected, name));
+        let painter = ui.painter();
+        painter.circle_filled(rect.center(), if response.hovered() { 9.0 } else { 8.0 }, accent.color(dark));
+        if selected {
+            painter.circle_stroke(rect.center(), 11.0, egui::Stroke::new(2.0, ui.visuals().text_color()));
+        }
+        if response.on_hover_text(name).clicked() && !selected {
+            *chosen = accent;
+            changed = true;
+        }
+    }
+    changed
 }
 
 static ACCENT: AtomicU8 = AtomicU8::new(0);

@@ -200,6 +200,8 @@ pub struct PiccoApp {
     status: String,
     /// Light, dark, or as the system says.
     theme: egui::ThemePreference,
+    /// The colour of selections, sliders and links.
+    accent: crate::theme::Accent,
     /// The interface language's code; `None` for the system's.
     language: Option<String>,
     /// The flying star and scrolling with weight.
@@ -304,6 +306,7 @@ impl PiccoApp {
             status: String::new(),
             persist_settings,
             theme: egui::ThemePreference::System,
+            accent: crate::theme::Accent::default(),
             language: None,
             animations: true,
             slide_seconds: crate::slideshow::DEFAULT_SECONDS,
@@ -331,7 +334,7 @@ impl PiccoApp {
         }
         app.apply_theme(ctx);
         crate::theme::install_fonts(ctx);
-        crate::theme::apply(ctx, crate::theme::Accent::default());
+        crate::theme::apply(ctx, app.accent);
         app.rescan(ctx);
         app
     }
@@ -455,6 +458,7 @@ impl PiccoApp {
             egui::ThemePreference::System => "system",
         };
         set("theme", theme.into());
+        set("accent", self.accent.key().into());
         set("language", self.language.clone().unwrap_or_else(|| "auto".into()));
         set("animations", self.animations.to_string());
         set("ask_before_trash", self.ask_before_trash.to_string());
@@ -534,6 +538,7 @@ impl PiccoApp {
             Some("light") => egui::ThemePreference::Light,
             _ => egui::ThemePreference::System,
         };
+        self.accent = get("accent").and_then(crate::theme::Accent::from_key).unwrap_or_default();
         // main() sets the language itself, before the window opens.
         self.language = get("language").filter(|l| *l != "auto").map(str::to_owned);
         self.animations = flag("animations", true);
@@ -3519,7 +3524,7 @@ impl PiccoApp {
         if self.show_options {
             let mut open = true;
             dialog_window(ctx, tr!("Options")).open(&mut open).show_dialog(ctx, |ui| {
-                let was = (self.theme, self.animations, self.language.clone(), self.ask_before_trash);
+                let was = (self.theme, self.accent, self.animations, self.language.clone(), self.ask_before_trash);
                 ui.heading(tr!("Look"));
                 ui.horizontal(|ui| {
                     let before = self.theme;
@@ -3531,6 +3536,12 @@ impl PiccoApp {
                     }
                 });
                 ui.label(egui::RichText::new(tr!("Photos keep their dark backdrop either way.")).weak());
+                ui.horizontal(|ui| {
+                    ui.label(tr!("Accent color"));
+                    if crate::theme::accent_picker(ui, &mut self.accent) {
+                        crate::theme::apply(ctx, self.accent);
+                    }
+                });
                 ui.checkbox(&mut self.animations, tr!("Animations")).on_hover_text(tr!(
                     "A star flies onto a starred photo; the photos glide on after the wheel and spring back at the ends"
                 ));
@@ -3559,7 +3570,7 @@ impl PiccoApp {
                 ui.heading(tr!("Files"));
                 ui.checkbox(&mut self.ask_before_trash, tr!("Ask before moving photos to the trash"));
                 // Settings keep at once; the status says so (in the new language).
-                if (self.theme, self.animations, self.language.clone(), self.ask_before_trash) != was {
+                if (self.theme, self.accent, self.animations, self.language.clone(), self.ask_before_trash) != was {
                     const SAID: [&str; 3] = [
                         tr_mark!("Settings saved and written down. All in order!"),
                         tr_mark!("Noted. Picco won't forget."),

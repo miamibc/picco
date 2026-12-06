@@ -1573,6 +1573,18 @@ fn light_theme_in_options() {
     harness.get_by_label("Light").click();
     harness.step();
 
+    // The accent colours the selection at once and is kept.
+    let selection = |harness: &Harness<'_, PiccoApp>| harness.ctx.global_style().visuals.selection.bg_fill;
+    let sky = selection(&harness);
+    harness.get_by_label("Violet").click();
+    harness.step();
+    assert_ne!(selection(&harness), sky, "the violet accent shows");
+    let ctx = harness.ctx.clone();
+    assert_eq!(harness.state().settings_for_test(&ctx).get("accent").map(String::as_str), Some("violet"));
+    harness.get_by_label("Sky").click();
+    harness.step();
+    assert_eq!(selection(&harness), sky);
+
     harness.key_press(Key::Escape);
     harness.step();
     assert!(harness.query_by_label("Look").is_none(), "Esc closes Options");
