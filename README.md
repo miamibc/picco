@@ -164,6 +164,10 @@ tests), `make testdata` (a test library in `testdata/library`, see
   until Picco closes (without the folders inside it) and is not kept;
   **Add to Picco** at the top of the folder keeps it. On macOS the Finder does
   not hand photos over to Picco yet.
+- While photos are selected, a bar floats at the bottom of the grid: how many
+  are selected, **Star**, **Add to Album**, **Export…**, **Slideshow** (of just
+  the selected photos), **⋯** — rotate, collage, movie, to the trash — and
+  **✕**, which clears the selection. In a narrow window it keeps only icons.
 - The **Photo Tray** is hidden until **View → Photo Tray** turns it on; albums
   do its job for most. Then it sits at the bottom: while it is empty, it shows
   the selection; **Hold** (**Ctrl+H**) puts the selected photos into the tray,

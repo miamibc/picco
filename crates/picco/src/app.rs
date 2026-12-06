@@ -139,6 +139,12 @@ pub struct PiccoApp {
     copied_filters: Option<FilterStack>,
     /// Width of the tray's actions and size slider, as of the last frame.
     tray_actions_width: f32,
+    /// How wide the selection bar is with its words; narrower than that,
+    /// it shows only icons.
+    selection_bar_width: f32,
+    /// A slideshow of only these photos (the selection); empty for all of
+    /// the listing.
+    slideshow_only: Vec<FileRef>,
     /// Albums' own files (their photos in Custom Order), by token, read on
     /// first use.
     album_files: RefCell<HashMap<String, Album>>,
@@ -268,6 +274,8 @@ impl PiccoApp {
             info: InfoPanel::default(),
             copied_filters: None,
             tray_actions_width: 480.0,
+            selection_bar_width: 0.0,
+            slideshow_only: Vec::new(),
             album_files: RefCell::default(),
             albums_dirty: false,
             file_ids: RefCell::default(),
@@ -1778,6 +1786,7 @@ impl PiccoApp {
     }
 
     fn start_slideshow(&mut self, ctx: &egui::Context) {
+        self.slideshow_only.clear();
         let listing = self.stepping_listing();
         if listing.is_empty() {
             return;
@@ -1790,7 +1799,8 @@ impl PiccoApp {
     }
 
     fn slideshow(&mut self, ui: &mut egui::Ui, back: ReturnTo) {
-        let listing = self.stepping_listing();
+        let listing =
+            if self.slideshow_only.is_empty() { self.stepping_listing() } else { self.slideshow_only.clone() };
         let files: Vec<MediaFile> = listing.iter().filter_map(|&at| self.file(at).cloned()).collect();
         let Some(show) = self.slideshow.as_mut() else {
             self.view = View::Library;
@@ -1807,6 +1817,7 @@ impl PiccoApp {
         self.current = listing.get(show.index).copied();
         if let Some(SlideshowAction::Exit) = action {
             self.slideshow = None;
+            self.slideshow_only.clear();
             self.view = if back == ReturnTo::Photo { View::Photo } else { View::Library };
             ui.ctx().send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
         }
@@ -2961,7 +2972,7 @@ impl PiccoApp {
                 self.hold();
             }
         }
-        egui::CentralPanel::default_margins().show(ui, |ui| {
+        let grid = egui::CentralPanel::default_margins().show(ui, |ui| {
             if self.folders.is_empty() {
                 ui.centered_and_justified(|ui| {
                     ui.label(if self.scan.is_some() {
@@ -3116,7 +3127,137 @@ impl PiccoApp {
                 None => {}
             }
         });
+        self.selection_bar(ui, grid.response.rect);
         self.library_keys(ui);
+    }
+
+    /// What can be done with the selected photos, floating over the bottom
+    /// of the grid `over`.
+    fn selection_bar(&mut self, ui: &egui::Ui, over: egui::Rect) {
+        if self.selection.is_empty() || self.folders.is_empty() {
+            return;
+        }
+        let p = crate::theme::palette(ui);
+        let compact = over.width() - 48.0 < self.selection_bar_width;
+        let frame = egui::Frame::new()
+            .fill(p.float)
+            .stroke(egui::Stroke::new(1.0, p.float_line))
+            .corner_radius(crate::theme::FLOAT_RADIUS)
+            .inner_margin(6)
+            .shadow(egui::Shadow { offset: [0, 14], blur: 40, spread: 0, color: egui::Color32::from_black_alpha(110) });
+        let bar = egui::Area::new(egui::Id::unique("selection bar"))
+            .pivot(egui::Align2::CENTER_BOTTOM)
+            .fixed_pos(egui::pos2(over.center().x, over.bottom() - 24.0))
+            .show(ui.ctx(), |ui| {
+                frame.show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.x = 2.0;
+                    let row = egui::Layout::left_to_right(egui::Align::Center);
+                    ui.allocate_ui_with_layout(egui::vec2(0.0, 36.0), row, |ui| self.selection_bar_buttons(ui, compact))
+                        .response
+                })
+            });
+        bar.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Toolbar, true, tr!("Selected photos")));
+        if !compact {
+            self.selection_bar_width = bar.response.rect.width();
+        }
+    }
+
+    fn selection_bar_buttons(&mut self, ui: &mut egui::Ui, compact: bool) {
+        let p = crate::theme::palette(ui);
+        let count = self.selection.len();
+        let label = tr!("{photos} selected", photos = plural(count, "photo"));
+        ui.add_space(8.0);
+        ui.label(egui::RichText::new(label).font(crate::theme::weight(crate::theme::SEMIBOLD, 13.0)).color(p.text));
+        ui.add_space(8.0);
+        let divider = |ui: &mut egui::Ui| {
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(9.0, 22.0), egui::Sense::hover());
+            ui.painter().vline(rect.center().x, rect.y_range(), egui::Stroke::new(1.0, p.float_line));
+        };
+        divider(ui);
+        // A tool: its icon and words, or the icon alone with the words as
+        // its tooltip when the bar is short of room.
+        let tool = |ui: &mut egui::Ui, icon: egui::Atom<'static>, words: &str| {
+            let button = if compact { egui::Button::new(icon) } else { egui::Button::new((icon, words.to_owned())) };
+            let response = ui.add(button.frame_when_inactive(false).min_size(egui::vec2(36.0, 36.0)));
+            if compact { icons::named(response, words) } else { response }
+        };
+        let star = !self.selection.iter().all(|&at| self.file(at).is_some_and(|f| f.meta.star));
+        let words = if star { tr!("Star") } else { tr!("Unstar") };
+        if tool(ui, icons::atom_in(icons::STAR, p.star), words).on_hover_text("S").clicked() {
+            self.edit_targets(|meta| meta.star = star);
+        }
+        let album = if compact {
+            egui::Button::new(icons::atom(icons::ADD_TO_ALBUM))
+        } else {
+            egui::Button::new((icons::atom(icons::ADD_TO_ALBUM), tr!("Add to Album")))
+        };
+        let album = album.frame_when_inactive(false).min_size(egui::vec2(36.0, 36.0));
+        let (response, _) = egui::containers::menu::MenuButton::from_button(album).ui(ui, |ui| {
+            for (token, name, _) in self.album_list() {
+                if ui.button(&name).clicked() {
+                    self.add_to_album(&token, &name);
+                }
+            }
+            if ui.button(tr!("New Album…")).on_hover_text("Ctrl+N").clicked() {
+                self.new_album = Some(String::new());
+            }
+        });
+        if compact {
+            icons::named(response, tr!("Add to Album"));
+        }
+        if tool(ui, icons::atom(icons::EXPORT), tr!("Export…")).clicked() {
+            self.open_export();
+        }
+        if tool(ui, icons::atom(icons::PLAY), tr!("Slideshow")).clicked() {
+            self.slideshow_of_selection(ui.ctx());
+        }
+        let more =
+            egui::Button::new(icons::atom(icons::MORE)).frame_when_inactive(false).min_size(egui::vec2(36.0, 36.0));
+        let (response, _) = egui::containers::menu::MenuButton::from_button(more).ui(ui, |ui| {
+            if ui.button(tr!("Rotate Clockwise")).on_hover_text("Ctrl+R").clicked() {
+                self.rotate_targets(1);
+            }
+            if ui.button(tr!("Rotate Counterclockwise")).on_hover_text("Ctrl+Shift+R").clicked() {
+                self.rotate_targets(-1);
+            }
+            ui.separator();
+            if ui.button(tr!("Make a Collage…")).clicked() {
+                self.open_collage(ui.ctx());
+            }
+            if ui.button(tr!("Make a Movie…")).clicked() {
+                self.open_movie_dialog();
+            }
+            ui.separator();
+            let label = if matches!(self.source, Some(Source::Album(_))) {
+                tr!("Remove from Album")
+            } else {
+                tr!("Move to Trash…")
+            };
+            if ui.button(label).on_hover_text("Delete").clicked() {
+                self.delete_targets();
+            }
+        });
+        icons::named(response, tr!("More"));
+        divider(ui);
+        let clear = egui::Button::new(icons::atom_in(icons::X, p.text_soft)).frame_when_inactive(false);
+        if icons::named(ui.add(clear.min_size(egui::vec2(36.0, 36.0))), tr!("Clear Selection")).clicked() {
+            self.selection.clear();
+        }
+    }
+
+    /// A slideshow of the selected photos, in the listing's order; of all
+    /// of them when only one is selected.
+    fn slideshow_of_selection(&mut self, ctx: &egui::Context) {
+        let only: Vec<FileRef> = if self.selection.len() > 1 {
+            self.stepping_listing().into_iter().filter(|at| self.selection.contains(at)).collect()
+        } else {
+            Vec::new()
+        };
+        if !only.is_empty() && !self.current.is_some_and(|c| only.contains(&c)) {
+            self.current = only.first().copied();
+        }
+        self.start_slideshow(ctx);
+        self.slideshow_only = only;
     }
 
     fn grid_header(&mut self, ui: &mut egui::Ui) {

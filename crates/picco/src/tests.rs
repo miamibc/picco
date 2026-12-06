@@ -349,6 +349,13 @@ fn double_click(harness: &mut Harness<'_, PiccoApp>, label: &str) {
     double_click_at(harness, pos);
 }
 
+/// The topmost widget labelled `label`: a menu's item rather than the
+/// selection bar's button under the photos.
+fn topmost<'a>(harness: &'a Harness<'_, PiccoApp>, label: &'a str) -> egui_kittest::Node<'a> {
+    let nodes = harness.get_all_by_label(label);
+    nodes.min_by(|a, b| a.rect().top().total_cmp(&b.rect().top())).unwrap_or_else(|| panic!("no {label}"))
+}
+
 /// One click at `pos`, after a pause, so it is not taken for a double click.
 fn click_at(harness: &mut Harness<'_, PiccoApp>, pos: egui::Pos2) {
     for _ in 0..10 {
@@ -952,7 +959,7 @@ fn context_menus_on_photos_and_folders() {
     harness.step();
     harness.step();
     harness.get_by_label("View and Edit");
-    harness.get_by_label("Star").click();
+    topmost(&harness, "Star").click();
     harness.step();
     assert!(fixture.ini().contains("[b.png]\r\nbackuphash=4242\r\nstar=yes\r\n"), "{}", fixture.ini());
     assert!(!fixture.ini().contains("[a.png]"), "{}", fixture.ini());
@@ -965,7 +972,7 @@ fn context_menus_on_photos_and_folders() {
     harness.step();
     assert!(harness.query_by_label("View and Edit").is_none());
     screenshot(&mut harness, "context-menu");
-    harness.get_by_label("Star").click();
+    topmost(&harness, "Star").click();
     harness.step();
     assert!(fixture.ini().contains("[a.png]\r\nstar=yes\r\n"), "{}", fixture.ini());
 
@@ -1081,8 +1088,10 @@ fn tray_thumbnails_open_the_viewer_and_unhold() {
     harness.get_by_label("Tray: c.png");
     wait_until(&mut harness, "the thumbnails", |app| app.thumbnails_pending() == 0);
     screenshot(&mut harness, "tray-held");
-    // The tray's buttons work on all of it, held or not.
-    harness.get_by_label("Export…").click();
+    // The tray's buttons work on all of it, held or not; the tray is under
+    // the selection bar.
+    let export = harness.get_all_by_label("Export…").max_by(|a, b| a.rect().top().total_cmp(&b.rect().top()));
+    export.expect("the tray's Export").click();
     harness.step();
     harness.step();
     harness.get_by_label("Export 2 pictures");
@@ -1139,6 +1148,45 @@ fn the_circle_on_a_thumbnail_selects_it() {
     click_at(&mut harness, b.center());
     assert_eq!(harness.state().selected_count(), 1);
     assert_eq!(harness.state().current_name().as_deref(), Some("b.png"));
+}
+
+#[test]
+fn the_selection_bar_works_on_the_selected_photos() {
+    let fixture = Fixture::new("selection-bar");
+    let mut harness = harness(&fixture.dir);
+    wait_until(&mut harness, "the folder scan", |app| app.folder_count() == 1);
+    harness.get_by_label("a.png").click();
+    harness.step();
+    harness.get_by_label("c.png").click_modifiers(Modifiers::COMMAND);
+    harness.run_steps(2);
+    harness.get_by_label("2 photos selected");
+    screenshot(&mut harness, "selection-bar");
+
+    harness.get_by_label("Star").click();
+    harness.step();
+    let ini = fixture.ini();
+    assert!(ini.contains("[a.png]\r\nstar=yes") && ini.contains("[c.png]\r\nstar=yes"), "{ini}");
+    assert!(!ini.contains("[b.png]\r\nbackuphash=4242\r\nstar"), "{ini}");
+    harness.step();
+    harness.get_by_label("Unstar");
+
+    // The slideshow shows just the two, from the current one.
+    // The bar, wider with Unstar, centres itself again first.
+    harness.run_steps(3);
+    harness.get_by_label("Slideshow").click();
+    harness.run_steps(2);
+    assert_eq!(harness.state().slideshow_index(), Some(1));
+    assert_eq!(harness.state().current_name().as_deref(), Some("c.png"));
+    harness.key_press(Key::ArrowRight);
+    harness.run_steps(2);
+    assert_eq!(harness.state().current_name().as_deref(), Some("a.png"), "b is not in the show");
+    harness.key_press(Key::Escape);
+    harness.run_steps(2);
+
+    harness.get_by_label("Clear Selection").click();
+    harness.run_steps(2);
+    assert_eq!(harness.state().selected_count(), 0);
+    assert!(harness.query_by_label("Clear Selection").is_none(), "the bar goes with the selection");
 }
 
 #[test]
@@ -2626,7 +2674,7 @@ fn albums_create_open_add_and_remove() {
     open_menu(&mut harness, "Picture");
     harness.step();
     harness.step();
-    harness.get_by_label("Add to Album").hover();
+    topmost(&harness, "Add to Album").hover();
     harness.step();
     harness.step();
     harness.get_by_label("Trip").click();

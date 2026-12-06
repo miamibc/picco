@@ -201,6 +201,8 @@ const CAPTION_HEIGHT: f32 = 18.0;
 /// A tile widens to fill its row by this much at most, as in the design; the
 /// last row of a section keeps its natural widths.
 const MAX_STRETCH: f32 = 1.6;
+/// Room under the last row, so the floating selection bar never hides it.
+const END_ROOM: f32 = 96.0;
 /// Corners of the thumbnails.
 const THUMB_RADIUS: u8 = 6;
 
@@ -250,7 +252,8 @@ impl Layout {
             all_tiles.push(tiles);
             all_rows.push(rows);
         }
-        Self { row_height, cell_height, step_y, tops, tiles: all_tiles, rows: all_rows, height: y }
+        let height = y + END_ROOM;
+        Self { row_height, cell_height, step_y, tops, tiles: all_tiles, rows: all_rows, height }
     }
 
     /// The section at height `y`.
