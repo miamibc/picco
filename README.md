@@ -145,7 +145,8 @@ tests), `make testdata` (a test library in `testdata/library`, see
 - At the top: the menu button (**☰**: File, Edit, View, Picture, Create, Tools,
   Help — the menus below are all there), Picco and the current section, the
   search, **All / Starred / Video** and the thumbnail size.
-- On the left are **Starred Photos** (every starred photo), **Albums**
+- On the left are **All Photos** (every folder, one after another; the viewer
+  goes on from one folder into the next), **Starred Photos** (every starred photo), **Albums**
   (Picasa albums), **Timeline** (by year and month taken), **Places** (photos
   with GPS, grouped by place: the nearest city, otherwise the country, sea or
   ocean, continent; works offline) and **Folders**.

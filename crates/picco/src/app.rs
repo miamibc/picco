@@ -73,6 +73,8 @@ struct FolderNode {
 /// What the grid lists when the search box is empty.
 #[derive(PartialEq, Clone)]
 enum Source {
+    /// Every photo, folder after folder.
+    All,
     Folder(usize),
     /// Every starred photo in the library.
     Starred,
@@ -616,7 +618,7 @@ impl PiccoApp {
         self.folders = folders;
         self.source = match previous.and_then(|p| self.folders.iter().position(|f| f.path == p)) {
             Some(i) => Some(Source::Folder(i)),
-            None if matches!(self.source, Some(Source::Starred | Source::Album(_))) => self.source.take(),
+            None if matches!(self.source, Some(Source::All | Source::Starred | Source::Album(_))) => self.source.take(),
             None if self.source == Some(Source::Duplicates) => Some(Source::Starred),
             None if self.source == Some(Source::Tray) => Some(Source::Tray),
             None => (!self.folders.is_empty()).then_some(Source::Folder(0)),
@@ -632,7 +634,7 @@ impl PiccoApp {
                 .find_map(|(fi, folder)| folder.files.iter().position(|f| f.path == path).map(|i| (fi, i)))
         });
         if let Some(at) = viewed {
-            if !matches!(self.source, Some(Source::Album(_) | Source::Starred)) {
+            if !matches!(self.source, Some(Source::All | Source::Album(_) | Source::Starred)) {
                 self.source = Some(Source::Folder(at.0));
                 self.ribbon_jump = self.source.clone();
             }
@@ -926,6 +928,10 @@ impl PiccoApp {
             Some(Source::Album(token)) if query.is_empty() => Some(token.as_str()),
             _ => None,
         };
+        if source == Some(&Source::All) && query.is_empty() {
+            let folders = self.folder_order().into_iter();
+            return folders.flat_map(|fi| self.listing_of(Some(&Source::Folder(fi)), keep)).collect();
+        }
         if source == Some(&Source::Duplicates) && query.is_empty() {
             return self.duplicates.iter().copied().filter(|&at| self.file(at).is_some()).collect();
         }
@@ -1905,8 +1911,10 @@ impl PiccoApp {
             };
             crumbs.append("Picco", 0.0, part(crate::theme::weight(crate::theme::SEMIBOLD, 15.0), p.text));
             crumbs.append("/", 10.0, part(egui::FontId::proportional(13.0), p.text_faint));
-            crumbs.append(&self.section_name(), 10.0, part(egui::FontId::proportional(13.0), p.text_soft));
-            ui.add(egui::Label::new(crumbs).truncate());
+            let section = self.section_name();
+            crumbs.append(&section, 10.0, part(egui::FontId::proportional(13.0), p.text_soft));
+            let label = ui.add(egui::Label::new(crumbs).truncate());
+            label.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("Picco / {section}")));
             if self.view != View::Library {
                 return;
             }
@@ -1933,6 +1941,7 @@ impl PiccoApp {
             return tr!("Search results").into();
         }
         match &self.source {
+            Some(Source::All) => tr!("All Photos").into(),
             Some(Source::Starred) => tr!("Starred Photos").into(),
             Some(Source::Tray) => tr!("Photo Tray").into(),
             Some(Source::Album(_)) => tr!("Albums").into(),
@@ -2166,6 +2175,7 @@ impl PiccoApp {
     fn open_export(&mut self) {
         let name = match &self.source {
             Some(Source::Folder(i)) => self.folders.get(*i).map(|f| f.name.clone()),
+            Some(Source::All) => Some("All Photos".to_owned()),
             Some(Source::Starred) => Some("Starred".to_owned()),
             Some(Source::Album(token)) => self.album_name(token),
             Some(Source::Duplicates) => Some("Duplicates".to_owned()),
@@ -2565,6 +2575,11 @@ impl PiccoApp {
     }
 
     fn library_sections(&mut self, ui: &mut egui::Ui, p: &crate::theme::Palette) {
+        let all: usize = self.folders.iter().map(|f| f.files.len()).sum();
+        let row = NavRow::new(Some(icons::IMAGE), tr!("All Photos")).count(all);
+        if nav_row(ui, p, row.selected(self.source == Some(Source::All))).0.clicked() {
+            self.select_source(Source::All);
+        }
         let starred = self.folders.iter().flat_map(|f| &f.files).filter(|f| f.meta.star).count();
         let row = NavRow::new(Some(icons::STAR), tr!("Starred Photos")).count(starred);
         if nav_row(ui, p, row.selected(self.source == Some(Source::Starred))).0.clicked() {
@@ -2825,7 +2840,7 @@ impl PiccoApp {
             return None;
         }
         Some(match self.source.as_ref()? {
-            Source::Folder(_) => self
+            Source::Folder(_) | Source::All => self
                 .folder_order()
                 .into_iter()
                 .map(|fi| {
@@ -3009,7 +3024,13 @@ impl PiccoApp {
                 sections.push(GridSection { header, items, missing });
                 sources.push(section.map(|(source, _)| source));
             }
-            let jump = self.ribbon_jump.take().and_then(|s| sources.iter().position(|p| p.as_ref() == Some(&s)));
+            let jump = match self.ribbon_jump.take() {
+                // All Photos starts at the top of the ribbon of folders.
+                Some(Source::All) => Some(0),
+                jump => jump.and_then(|s| sources.iter().position(|p| p.as_ref() == Some(&s))),
+            };
+            // All Photos stays itself while its folders scroll by.
+            let all = self.source == Some(Source::All);
             let home = sources.iter().position(|p| p.is_some() && *p == self.source);
             let reveal = (self.current != self.revealed).then_some(self.current).flatten();
             self.revealed = self.current;
@@ -3042,6 +3063,7 @@ impl PiccoApp {
             self.ribbon_settle = self.ribbon_settle.saturating_sub(1);
             if scrolled
                 && !settling
+                && !all
                 && let Some(Some(source)) = output.top_section.and_then(|s| sources.get(s)).cloned()
             {
                 self.source = Some(source);
@@ -3049,7 +3071,7 @@ impl PiccoApp {
             let (action, cells) = (output.action, output.cells);
             // Working on a photo in another folder (album, month, place) makes
             // that one current, so the viewer and arrow keys stay in it.
-            if let Some(Some(source)) = output.action_section.and_then(|s| sources.get(s)).cloned() {
+            if !all && let Some(Some(source)) = output.action_section.and_then(|s| sources.get(s)).cloned() {
                 self.source = Some(source);
             }
             for (at, response) in cells {
@@ -3101,6 +3123,10 @@ impl PiccoApp {
             match &self.source {
                 _ if searching => {
                     ui.heading(tr!("Search results"));
+                }
+                Some(Source::All) => {
+                    ui.heading(tr!("All Photos"));
+                    ui.label(egui::RichText::new(plural(self.folders.len(), "folder")).weak());
                 }
                 Some(Source::Starred) => {
                     ui.heading(tr!("Starred Photos"));
@@ -3963,6 +3989,11 @@ fn matches_query(folder: &Folder, file: &MediaFile, query: &str) -> bool {
 impl PiccoApp {
     pub fn folder_count(&self) -> usize {
         self.folders.len()
+    }
+
+    /// The current photo's file name.
+    pub fn current_name(&self) -> Option<String> {
+        self.current.and_then(|at| self.file(at)).map(|f| f.name())
     }
 
     /// Index of the current photo within its folder.

@@ -1428,6 +1428,29 @@ fn the_grid_never_runs_under_the_properties_panel() {
 }
 
 #[test]
+fn all_photos_go_folder_after_folder() {
+    let fixture = Fixture::new("all-photos");
+    std::fs::create_dir_all(fixture.dir.join("more")).unwrap();
+    RgbImage::from_pixel(60, 40, Rgb([200, 200, 0])).save(fixture.dir.join("more/d.png")).unwrap();
+    let mut harness = harness(&fixture.dir);
+    wait_until(&mut harness, "the folder scan", |app| app.folder_count() == 2);
+    harness.get_by_label("All Photos  (4)").click();
+    harness.run_steps(2);
+    assert_eq!(harness.state().listing_names(), ["a.png", "b.png", "c.png", "d.png"]);
+    harness.get_by_label("Picco / All Photos");
+    assert_eq!(harness.state().current_folder_name(), None, "no folder is picked");
+
+    // The viewer goes on from one folder into the next.
+    double_click(&mut harness, "c.png");
+    harness.key_press(Key::ArrowRight);
+    harness.step();
+    assert_eq!(harness.state().current_name().as_deref(), Some("d.png"));
+    harness.key_press(Key::Escape);
+    harness.run_steps(2);
+    harness.get_by_label("Picco / All Photos");
+}
+
+#[test]
 fn settings_come_back_next_time() {
     let fixture = Fixture::new("settings");
     std::fs::create_dir_all(fixture.dir.join("more")).unwrap();
