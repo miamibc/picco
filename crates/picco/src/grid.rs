@@ -1,5 +1,6 @@
 //! The thumbnail grid of the current listing (a folder, search results, …).
 
+use crate::icons;
 use crate::thumbs::{Thumb, ThumbCache};
 use eframe::egui;
 use picco_core::library::MediaFile;
@@ -737,13 +738,13 @@ fn paint_header(ui: &egui::Ui, header: &SectionHeader, rect: egui::Rect) {
 }
 
 /// Small marks in a thumbnail's top-right corner, with what they mean.
-fn badges(file: &MediaFile) -> Vec<(&'static str, &'static str)> {
+fn badges(file: &MediaFile) -> Vec<(char, &'static str)> {
     let mut badges = Vec::new();
     if !file.meta.filters.0.is_empty() {
-        badges.push(("✏", tr!("Edited")));
+        badges.push((icons::PENCIL, tr!("Edited")));
     }
     if file.gps.is_some() {
-        badges.push(("📍", tr!("Has a location")));
+        badges.push((icons::MAP_PIN, tr!("Has a location")));
     }
     badges
 }
@@ -798,7 +799,7 @@ fn paint_cell(
     let mut corner = picture.right_top() + egui::vec2(-12.0, 12.0);
     for (icon, _) in badges(file) {
         painter.circle_filled(corner, 10.0, egui::Color32::from_black_alpha(150));
-        painter.text(corner, egui::Align2::CENTER_CENTER, icon, egui::FontId::proportional(12.0), egui::Color32::WHITE);
+        icons::paint(&painter, corner, icon, 12.0, egui::Color32::WHITE);
         corner.x -= 22.0;
     }
     // On the picture itself, in a dark disc like the badges, so it shows on
@@ -806,13 +807,7 @@ fn paint_cell(
     if file.kind == MediaKind::Video {
         let at = picture.right_bottom() + egui::vec2(-12.0, -12.0);
         painter.circle_filled(at, 10.0, egui::Color32::from_black_alpha(150));
-        painter.text(
-            at + egui::vec2(1.0, 0.0),
-            egui::Align2::CENTER_CENTER,
-            "▶",
-            egui::FontId::proportional(11.0),
-            egui::Color32::WHITE,
-        );
+        icons::paint(&painter, at, icons::PLAY, 11.0, egui::Color32::WHITE);
     }
     if let Some(text) = view.captions.text(file) {
         let color = ui.visuals().text_color();

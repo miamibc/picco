@@ -134,10 +134,14 @@ Rebuilds `crates/picco/assets/licenses.txt` (the list in **Help → About**) fro
 make fonts
 ```
 
-Downloads Inter (the interface font, SIL Open Font License) and cuts its
-Regular, Medium and SemiBold down to Latin, Cyrillic, Greek and common signs
-into `crates/picco/assets/fonts/`, with its license. Needs fontTools
-(`pip install fonttools`). The version is `INTER_VERSION` in the `Makefile`.
+Downloads Inter (the interface font, SIL Open Font License) and the Lucide
+icons (ISC) and puts them, cut down, into `crates/picco/assets/fonts/` with
+their licenses: Inter's Regular, Medium and SemiBold to Latin, Cyrillic, Greek
+and common signs, Lucide to the icons listed in `crates/picco/src/icons.rs`.
+It also sets the right code points there, so a new icon is added as a line
+with its Lucide name and any code point, then `make fonts`. Needs fontTools
+(`pip install fonttools`). The versions are `INTER_VERSION` and
+`LUCIDE_VERSION` in the `Makefile`.
 
 ## Agreement of fields across metadata kinds (the "!" badge)
 

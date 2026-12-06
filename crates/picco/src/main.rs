@@ -7,6 +7,7 @@ mod collage_view;
 mod filmstrip;
 mod folder_manager;
 mod grid;
+mod icons;
 mod info;
 mod logo;
 mod player;

@@ -1,6 +1,7 @@
 //! Video playback: frames from ffmpeg, sound from ffplay. `Playback` plays a
 //! video for the photo view and the slideshow; `Player` adds the controls.
 
+use crate::icons;
 use eframe::egui;
 use picco_core::library::MediaFile;
 use picco_core::video::{self, Frame, FrameStream, SoundPlayer, VideoInfo};
@@ -392,8 +393,12 @@ impl Player {
         let frame = crate::theme::stage_frame(&crate::theme::palette(ui));
         egui::Panel::bottom("player_controls").frame(frame).show_separator_line(false).show(ui, |ui| {
             ui.horizontal(|ui| {
-                let label = if playback.is_playing() { tr!("⏸ Pause") } else { tr!("▶ Play") };
-                if ui.button(label).on_hover_text(tr!("/ or Space")).clicked() {
+                let label = if playback.is_playing() {
+                    (icons::atom(icons::PAUSE), tr!("Pause"))
+                } else {
+                    (icons::atom(icons::PLAY), tr!("Play"))
+                };
+                if ui.add(egui::Button::new(label)).on_hover_text(tr!("/ or Space")).clicked() {
                     playback.toggle(now);
                 }
                 // The position bar takes all the room between Play and Mute.

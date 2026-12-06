@@ -46,6 +46,8 @@ DATA AND RECIPES
 FONTS
   Inter (rsms.me/inter), (c) The Inter Project Authors.
     License: SIL Open Font License 1.1, https://openfontlicense.org
+  Lucide icons (lucide.dev), (c) Lucide Icons and Contributors; parts
+    from Feather (c) Cole Bemis. License: ISC (Feather: MIT).
 
 PROGRAMS PICCO CALLS WHEN INSTALLED (not shipped with Picco)
   FFmpeg (ffmpeg, ffprobe, ffplay) for video: LGPL-2.1 or GPL-2.0,

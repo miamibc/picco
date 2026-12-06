@@ -4,6 +4,7 @@ use crate::folder_manager::{FolderManager, FolderManagerAction};
 use crate::grid::{
     self, CaptionMode, FileRef, GridAction, GridSection, GridView, MAX_THUMB, MIN_THUMB, PhotoDrag, SectionHeader,
 };
+use crate::icons;
 use crate::info::{InfoPanel, TagAction};
 use crate::slideshow::{Slideshow, SlideshowAction};
 use crate::thumbs::{Thumb, ThumbCache};
@@ -784,7 +785,9 @@ impl PiccoApp {
     /// they are.
     fn tray_actions(&mut self, ui: &mut egui::Ui, any: bool, held: bool) {
         let actions = egui::Grid::new("tray actions").num_columns(2).show(ui, |ui| {
-            if ui.add_enabled(any, egui::Button::new(tr!("▶ Slideshow"))).clicked() && self.take_tray() {
+            if ui.add_enabled(any, egui::Button::new((icons::atom(icons::PLAY), tr!("Slideshow")))).clicked()
+                && self.take_tray()
+            {
                 self.start_slideshow(ui.ctx());
             }
             if ui.add_enabled(any, egui::Button::new(tr!("Export…"))).clicked() && self.take_tray() {
@@ -2387,7 +2390,10 @@ impl PiccoApp {
     fn library_sections(&mut self, ui: &mut egui::Ui) {
         let starred = self.folders.iter().flat_map(|f| &f.files).filter(|f| f.meta.star).count();
         if ui
-            .selectable_label(self.source == Some(Source::Starred), format!("★ {}  ({starred})", tr!("Starred Photos")))
+            .selectable_label(
+                self.source == Some(Source::Starred),
+                (icons::atom(icons::STAR), format!("{}  ({starred})", tr!("Starred Photos"))),
+            )
             .clicked()
         {
             self.select_source(Source::Starred);
@@ -2493,9 +2499,8 @@ impl PiccoApp {
         egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, true)
             .show_header(ui, |ui| {
                 ui.strong(tr!("Folders"));
-                ui.menu_button("…", |ui| self.folder_list_options(ui))
-                    .response
-                    .on_hover_text(tr!("Tree or list, and order"));
+                let menu = ui.menu_button(icons::atom(icons::MORE), |ui| self.folder_list_options(ui));
+                icons::named(menu.response, tr!("Tree or list, and order"));
             })
             .body(|ui| {
                 let mut rows = Vec::new();
@@ -3010,8 +3015,8 @@ impl PiccoApp {
                     self.selection.clear();
                     self.current = None;
                 }
-                ui.toggle_value(&mut self.videos_only, "▶").on_hover_text(tr!("Only videos"));
-                ui.toggle_value(&mut self.starred_only, "★").on_hover_text(tr!("Only starred photos"));
+                icons::toggle(ui, &mut self.videos_only, icons::VIDEO, tr!("Only videos"));
+                icons::toggle(ui, &mut self.starred_only, icons::STAR, tr!("Only starred photos"));
                 let count = self.selection.len();
                 if count > 1 {
                     ui.label(tr!("{n} selected", n = count));

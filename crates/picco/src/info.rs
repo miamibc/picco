@@ -1,5 +1,6 @@
 //! The Info side panel: file properties with EXIF, and the tag (keyword) editor.
 
+use crate::icons;
 use eframe::egui;
 use picco_core::exif::{self, Exif};
 use picco_core::library::MediaFile;
@@ -57,7 +58,7 @@ impl InfoPanel {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     // A plain icon that lights up as a button under the pointer.
                     let button = ui
-                        .add(egui::Button::new("📋").frame_when_inactive(false))
+                        .add(egui::Button::new(icons::atom(icons::COPY)).frame_when_inactive(false))
                         .on_hover_cursor(egui::CursorIcon::PointingHand);
                     button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Copy"));
                     let hint = tr!("Copy: all the metadata as tab-separated values, to paste into a spreadsheet");

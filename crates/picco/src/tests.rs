@@ -288,7 +288,7 @@ fn star_rotate_and_caption_are_saved_to_ini() {
     screenshot(&mut harness, "viewer");
 
     // Ctrl+Shift+R undoes the rotation; an unrotated photo has no rotate key.
-    harness.get_by_label("⟲").click();
+    harness.get_by_label("Rotate counterclockwise (Ctrl+Shift+R)").click();
     harness.step();
     assert!(!fixture.ini().contains("rotate="), "{}", fixture.ini());
 
@@ -626,7 +626,7 @@ fn home_end_and_full_screen_in_viewer() {
     harness.step();
     assert!(harness.state().is_full_screen());
     assert!(harness.query_by_label("File").is_none(), "no menu bar");
-    assert!(harness.query_by_label("⬅ Back to Library").is_none(), "no toolbar");
+    assert!(harness.query_by_label("Back to Library").is_none(), "no toolbar");
     wait_until(&mut harness, "the first photo", |app| app.viewer_loaded());
     harness.get_by_label("Photo");
     screenshot(&mut harness, "full-screen");
@@ -640,7 +640,7 @@ fn home_end_and_full_screen_in_viewer() {
     assert!(harness.state().is_viewing());
     harness.get_by_label("File");
 
-    harness.get_by_label("⛶").click();
+    harness.get_by_label("Full screen (F or F11; Esc to leave)").click();
     harness.step();
     harness.step();
     assert!(harness.state().is_full_screen());
@@ -667,7 +667,7 @@ fn a_star_flies_onto_a_photo_when_starred() {
     double_click(&mut harness, "b.png");
     wait_until(&mut harness, "the photo to load", |app| app.is_viewing() && app.viewer_loaded());
 
-    harness.get_by_label("☆ Star").click();
+    harness.get_by_label("Star").click();
     for frame in 1..=30 {
         harness.step();
         if [4, 6, 8, 14].contains(&frame) {
@@ -679,7 +679,7 @@ fn a_star_flies_onto_a_photo_when_starred() {
     assert!(fixture.ini().contains("star=yes"), "{}", fixture.ini());
 
     // Unstarring makes the badge vanish in smoke, without a flight.
-    harness.get_by_label("★ Starred").click();
+    harness.get_by_label("Starred").click();
     harness.step();
     assert!(!harness.state().star_flying());
     assert!(harness.state().star_puffing());
@@ -692,7 +692,7 @@ fn a_star_flies_onto_a_photo_when_starred() {
     assert!(!harness.state().star_puffing(), "the smoke has cleared");
 
     // Moving to another photo mid-flight drops the flight.
-    harness.get_by_label("☆ Star").click();
+    harness.get_by_label("Star").click();
     harness.step();
     assert!(harness.state().star_flying());
     harness.key_press(Key::ArrowRight);
@@ -1303,13 +1303,13 @@ fn only_videos_filter() {
     harness.state_mut().select_folder(0);
     harness.step();
     assert_eq!(harness.state().listing_names().len(), 4);
-    harness.get_by_label("▶").click();
+    harness.get_by_label("Only videos").click();
     harness.step();
     harness.step();
     assert_eq!(harness.state().listing_names(), ["clip.mp4"]);
     harness.get_by_label("Holiday, 1 video  ·  October 2026");
     assert!(harness.query_by_label("a.png").is_none(), "photos are hidden from the grid too");
-    harness.get_by_label("▶").click();
+    harness.get_by_label("Only videos").click();
     harness.step();
     assert_eq!(harness.state().listing_names().len(), 4);
 }
@@ -2077,7 +2077,9 @@ fn video_plays_saves_a_frame_and_plays_in_slideshows() {
     }
     screenshot(&mut harness, "video-paused");
 
-    harness.get_by_label("Play").click();
+    // The sign over the picture, above the bar's Play.
+    let sign = harness.get_all_by_label("Play").min_by(|a, b| a.rect().top().total_cmp(&b.rect().top()));
+    sign.expect("the play sign").click();
     harness.step();
     assert!(harness.state().player_state().0, "the play button plays at once");
     harness.step();
@@ -2647,7 +2649,7 @@ fn tools_duplicates_folder_manager_and_options() {
     assert_eq!(harness.state().watched_count(), 1);
 
     // Now from the menu of the Folders section.
-    harness.get_by_label("…").click();
+    harness.get_by_label("Tree or list, and order").click();
     harness.step();
     harness.step();
     harness.get_by_label("Add Folder to Picco…").click();

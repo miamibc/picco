@@ -4,6 +4,7 @@
 //! from that copy in the background, so slider changes preview quickly.
 
 use crate::grid;
+use crate::icons;
 use crate::info;
 use crate::player::{Player, PlayerAction};
 use crate::star;
@@ -430,7 +431,8 @@ impl Viewer {
         // Wraps onto a second row where the window is too narrow for it all,
         // rather than running under the Properties panel.
         ui.horizontal_wrapped(|ui| {
-            if ui.button(tr!("⬅ Back to Library")).on_hover_text("Esc").clicked() {
+            let back = egui::Button::new((icons::atom(icons::ARROW_LEFT), tr!("Back to Library")));
+            if ui.add(back).on_hover_text("Esc").clicked() {
                 action = Some(ViewerAction::Close);
             }
             // Greyed out for videos rather than hidden, so the bar does not jump.
@@ -443,31 +445,36 @@ impl Viewer {
             {
                 self.show_edit_panel = !self.show_edit_panel;
             }
-            if ui.button(tr!("▶ Slideshow")).on_hover_text("Ctrl+4").clicked() {
+            if ui.add(egui::Button::new((icons::atom(icons::PLAY), tr!("Slideshow")))).on_hover_text("Ctrl+4").clicked()
+            {
                 action = Some(ViewerAction::Slideshow);
             }
-            if ui.button("⛶").on_hover_text(tr!("Full screen (F or F11; Esc to leave)")).clicked() {
+            if icons::button(ui, icons::FULL_SCREEN, tr!("Full screen (F or F11; Esc to leave)")).clicked() {
                 action = Some(ViewerAction::FullScreen(true));
             }
             ui.separator();
-            if ui.button("◀").on_hover_text(tr!("Previous (Left arrow; Home for the first)")).clicked() {
+            if icons::button(ui, icons::CHEVRON_LEFT, tr!("Previous (Left arrow; Home for the first)")).clicked() {
                 action = Some(ViewerAction::Previous);
             }
             ui.label(format!("{} / {}", position.0 + 1, position.1));
-            if ui.button("▶").on_hover_text(tr!("Next (Right arrow; End for the last)")).clicked() {
+            if icons::button(ui, icons::CHEVRON_RIGHT, tr!("Next (Right arrow; End for the last)")).clicked() {
                 action = Some(ViewerAction::Next);
             }
             ui.separator();
-            let star = if file.meta.star { tr!("★ Starred") } else { tr!("☆ Star") };
-            let button = ui.button(star).on_hover_text("S");
+            let star = if file.meta.star {
+                (icons::atom_in(icons::STAR, crate::theme::palette(ui).star), tr!("Starred"))
+            } else {
+                (icons::atom(icons::STAR), tr!("Star"))
+            };
+            let button = ui.add(egui::Button::new(star)).on_hover_text("S");
             self.star_button = Some(button.rect);
             if button.clicked() {
                 action = Some(ViewerAction::ToggleStar);
             }
-            if ui.button("⟲").on_hover_text(tr!("Rotate counterclockwise (Ctrl+Shift+R)")).clicked() {
+            if icons::button(ui, icons::ROTATE_LEFT, tr!("Rotate counterclockwise (Ctrl+Shift+R)")).clicked() {
                 action = Some(ViewerAction::Rotate(-1));
             }
-            if ui.button("⟳").on_hover_text(tr!("Rotate clockwise (Ctrl+R)")).clicked() {
+            if icons::button(ui, icons::ROTATE_RIGHT, tr!("Rotate clockwise (Ctrl+R)")).clicked() {
                 action = Some(ViewerAction::Rotate(1));
             }
             // Shown before the photo is ready too, so the bar keeps its rows.

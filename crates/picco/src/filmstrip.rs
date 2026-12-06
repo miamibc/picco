@@ -2,6 +2,7 @@
 //! View. Only the thumbnails in sight are drawn, so long folders stay quick.
 
 use crate::grid::{self, FileRef};
+use crate::icons;
 use crate::thumbs::{Thumb, ThumbCache};
 use eframe::egui;
 use picco_core::library::MediaFile;
@@ -89,11 +90,11 @@ pub fn show(
                 painter.circle(center, 4.5, PIN_GREEN, egui::Stroke::new(1.5, egui::Color32::WHITE));
             }
             if file.kind == MediaKind::Video {
-                painter.text(
-                    inner.right_bottom() - egui::vec2(2.0, 2.0),
-                    egui::Align2::RIGHT_BOTTOM,
-                    "▶",
-                    egui::FontId::proportional(12.0),
+                icons::paint(
+                    &painter,
+                    inner.right_bottom() - egui::vec2(8.0, 8.0),
+                    icons::PLAY,
+                    11.0,
                     egui::Color32::WHITE,
                 );
             }

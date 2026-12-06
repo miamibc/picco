@@ -190,6 +190,13 @@ pub fn install_fonts(ctx: &egui::Context) {
         list.extend(fallbacks.iter().cloned());
         fonts.families.insert(family, list);
     }
+    // The Lucide icons (ISC license) are a family of their own; see icons.rs.
+    let icons = "Lucide".to_owned();
+    fonts.font_data.insert(
+        icons.clone(),
+        std::sync::Arc::new(egui::FontData::from_static(include_bytes!("../assets/fonts/lucide.ttf"))),
+    );
+    fonts.families.insert(egui::FontFamily::Name(crate::icons::FAMILY.into()), vec![icons]);
     ctx.set_fonts(fonts);
 }
 

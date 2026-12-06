@@ -142,7 +142,7 @@ tests), `make testdata` (a test library in `testdata/library`, see
 
 ### Library
 
-- On the left are **★ Starred Photos** (every starred photo), **Albums**
+- On the left are **Starred Photos** (every starred photo), **Albums**
   (Picasa albums), **Timeline** (by year and month taken), **Places** (photos
   with GPS, grouped by place: the nearest city, otherwise the country, sea or
   ocean, continent; works offline) and **Folders**.
@@ -222,7 +222,7 @@ tests), `make testdata` (a test library in `testdata/library`, see
 - **Undo** (**Ctrl+Z**) removes the last edit, **Redo** (**Ctrl+Y** or
   **Ctrl+Shift+Z**) brings it back. After **Undo All Edits**, Redo brings the
   edits back one by one. A new edit clears the Redo history.
-- **Home/End** — the first and the last photo. **F** or **F11** (or the **⛶** button) —
+- **Home/End** — the first and the last photo. **F** or **F11** (or the full-screen button) —
   full screen: only the photo, no menu or panels; arrows, wheel and zoom work,
   **Esc**, **F** or **F11** leaves.
 - **Search** (the field at the top right, **Ctrl+F**) looks through the whole
