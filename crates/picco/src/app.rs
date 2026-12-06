@@ -89,6 +89,10 @@ enum Source {
 pub struct PiccoApp {
     /// Watched and excluded folders: what the library is made of.
     rules: FolderRules,
+    /// Folders of photos opened from the command line ("Open with Picco")
+    /// that are not in the library: shown this run, without the folders in
+    /// them, and not kept.
+    visiting: Vec<PathBuf>,
     folders: Vec<Folder>,
     source: Option<Source>,
     /// The photo the keyboard and the viewer work on.
@@ -229,6 +233,7 @@ impl PiccoApp {
         let excluded = if persist_settings { config::load_excluded_folders() } else { Vec::new() };
         let mut app = Self {
             rules: FolderRules { watched, excluded },
+            visiting: Vec::new(),
             folders: Vec::new(),
             source: None,
             current: None,
@@ -343,15 +348,55 @@ impl PiccoApp {
         watched
     }
 
+    /// Photos given on the command line ("Open with Picco"): the first one
+    /// opens in the viewer at once, read with its folder before the scan of
+    /// the whole library is done. Folders not in the library are shown for
+    /// this run only.
+    pub fn open_files(&mut self, ctx: &egui::Context, files: Vec<PathBuf>) {
+        let files: Vec<PathBuf> = files
+            .into_iter()
+            .filter_map(|file| std::path::absolute(file).ok())
+            .filter(|file| picco_core::media::MediaKind::of(file).is_some())
+            .collect();
+        let Some(first) = files.first() else { return };
+        for dir in files.iter().filter_map(|file| file.parent()) {
+            if !self.rules.state(dir).in_library() && !self.visiting.iter().any(|v| v == dir) {
+                self.visiting.push(dir.to_path_buf());
+            }
+        }
+        if let Some(folder) = first.parent().and_then(library::scan_one)
+            && let Some(index) = folder.files.iter().position(|f| &f.path == first)
+        {
+            self.folders = vec![folder];
+            self.source = Some(Source::Folder(0));
+            self.current = Some((0, index));
+            self.selection = BTreeSet::from([(0, index)]);
+            self.view = View::Photo;
+            self.last_folder = None;
+        }
+        self.rescan(ctx);
+    }
+
+    /// Puts a folder shown only for this run into the library for good.
+    fn keep_visiting(&mut self, ctx: &egui::Context, path: PathBuf) {
+        self.visiting.retain(|v| v != &path);
+        self.status = tr!("Adding {folder}", folder = path.display());
+        self.watch_folder(ctx, path);
+    }
+
     fn rescan(&mut self, ctx: &egui::Context) {
         let (tx, rx) = channel();
         let rules = self.rules.clone();
+        let visiting = self.visiting.clone();
         let ctx = ctx.clone();
         let found = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         self.scan_found = found.clone();
         std::thread::spawn(move || {
             let mut folders: Vec<Folder> =
                 rules.watched.iter().flat_map(|root| library::scan_counting(root, &rules.excluded, &found)).collect();
+            folders.extend(
+                visiting.iter().filter(|dir| !rules.state(dir).in_library()).filter_map(|dir| library::scan_one(dir)),
+            );
             folders.sort_by(|a, b| a.path.cmp(&b.path));
             folders.dedup_by(|a, b| a.path == b.path);
             library::sort_folders(&mut folders);
@@ -558,6 +603,9 @@ impl PiccoApp {
             // On the first scan, the folder open when Picco was last closed.
             _ => self.last_folder.take(),
         };
+        // A photo on screen stays there (one opened before the scan was done).
+        let viewed =
+            self.current.and_then(|at| self.file(at)).map(|f| f.path.clone()).filter(|_| self.view == View::Photo);
         self.folders = folders;
         self.source = match previous.and_then(|p| self.folders.iter().position(|f| f.path == p)) {
             Some(i) => Some(Source::Folder(i)),
@@ -570,6 +618,21 @@ impl PiccoApp {
         self.current = None;
         self.selection.clear();
         self.view = View::Library;
+        let viewed = viewed.and_then(|path| {
+            self.folders
+                .iter()
+                .enumerate()
+                .find_map(|(fi, folder)| folder.files.iter().position(|f| f.path == path).map(|i| (fi, i)))
+        });
+        if let Some(at) = viewed {
+            if !matches!(self.source, Some(Source::Album(_) | Source::Starred)) {
+                self.source = Some(Source::Folder(at.0));
+                self.ribbon_jump = self.source.clone();
+            }
+            self.current = Some(at);
+            self.selection = BTreeSet::from([at]);
+            self.view = View::Photo;
+        }
         self.scan = None;
         self.albums_dirty = true;
     }
@@ -2866,6 +2929,7 @@ impl PiccoApp {
 
     fn grid_header(&mut self, ui: &mut egui::Ui) {
         let mut album_note = None;
+        let mut keep = None;
         ui.horizontal(|ui| {
             let searching = !self.search.trim().is_empty();
             match &self.source {
@@ -2909,6 +2973,14 @@ impl PiccoApp {
                         if let Some(description) = folder.ini.get("Picasa", "description").filter(|d| !d.is_empty()) {
                             ui.label(egui::RichText::new(description).weak());
                         }
+                        if self.visiting.contains(&folder.path)
+                            && ui
+                                .button(tr!("Add to Picco"))
+                                .on_hover_text(tr!("This folder is shown until Picco closes; add it to keep it"))
+                                .clicked()
+                        {
+                            keep = Some(folder.path.clone());
+                        }
                     }
                 }
                 None => {}
@@ -2941,6 +3013,9 @@ impl PiccoApp {
             ui.label(egui::RichText::new(note).color(ui.visuals().warn_fg_color));
         }
         ui.separator();
+        if let Some(path) = keep {
+            self.keep_visiting(ui.ctx(), path);
+        }
     }
 
     fn library_keys(&mut self, ui: &mut egui::Ui) {

@@ -22,8 +22,11 @@ mod viewer;
 use std::path::PathBuf;
 
 fn main() -> eframe::Result {
-    // Folders given on the command line are watched in addition to saved ones.
-    let extra_folders: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
+    // Folders given on the command line are watched in addition to saved
+    // ones. A photo given there ("Open with Picco") opens in the viewer; its
+    // folder is shown, but not kept, unless it is in the library already.
+    let (files, extra_folders): (Vec<PathBuf>, Vec<PathBuf>) =
+        std::env::args_os().skip(1).map(PathBuf::from).partition(|path| path.is_file());
 
     // The window comes back at the size it was closed at.
     let settings = picco_core::config::load_settings();
@@ -45,7 +48,9 @@ fn main() -> eframe::Result {
         options,
         Box::new(|cc| {
             let watched = app::PiccoApp::startup_folders(extra_folders);
-            Ok(Box::new(app::PiccoApp::new(&cc.egui_ctx, watched, true)))
+            let mut app = app::PiccoApp::new(&cc.egui_ctx, watched, true);
+            app.open_files(&cc.egui_ctx, files);
+            Ok(Box::new(app))
         }),
     )
 }

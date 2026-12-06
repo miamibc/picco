@@ -223,6 +223,38 @@ fn delete_works_in_the_viewer_too() {
 }
 
 #[test]
+fn a_photo_opened_with_picco_shows_at_once_and_its_folder_is_not_kept() {
+    let fixture = Fixture::new("open-with");
+    let elsewhere = fixture.dir.with_file_name(format!("picco-ui-open-with-desktop-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&elsewhere);
+    std::fs::create_dir_all(elsewhere.join("inside")).unwrap();
+    for name in ["x.png", "y.png", "inside/z.png"] {
+        RgbImage::from_pixel(60, 40, Rgb([90, 90, 90])).save(elsewhere.join(name)).unwrap();
+    }
+    let mut harness = harness(&fixture.dir);
+    let ctx = harness.ctx.clone();
+    harness.state_mut().open_files(&ctx, vec![elsewhere.join("y.png")]);
+    harness.step();
+    assert!(harness.state().is_viewing(), "the photo opens before the library is scanned");
+    assert_eq!(harness.state().selected_names(), ["y.png"]);
+    wait_until(&mut harness, "the folder scan", |app| app.folder_count() == 2);
+    assert!(harness.state().is_viewing(), "the scan leaves the photo on screen");
+    assert_eq!(harness.state().watched_count(), 1, "the folder is not kept");
+    harness.key_press(Key::ArrowLeft);
+    harness.step();
+    assert_eq!(harness.state().selected_file(), Some(0), "arrows go through its folder");
+
+    // Back in the library, the folder can be kept; then its subfolders show too.
+    harness.key_press(Key::Escape);
+    harness.run_steps(2);
+    harness.get_by_label("Add to Picco").click();
+    harness.step();
+    wait_until(&mut harness, "the scan with the folder kept", |app| app.folder_count() == 3);
+    assert_eq!(harness.state().watched_count(), 2);
+    let _ = std::fs::remove_dir_all(&elsewhere);
+}
+
+#[test]
 fn star_rotate_and_caption_are_saved_to_ini() {
     let fixture = Fixture::new("viewer");
     let mut harness = harness(&fixture.dir);

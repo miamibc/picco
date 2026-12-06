@@ -118,6 +118,7 @@ and CR3, DNG, Fujifilm RAF and other TIFF-based RAWs).
 make release          # or: cargo build --release
 make run              # open ~/Pictures
 ./target/release/picco ~/Photos ~/Downloads   # open your own folders
+./target/release/picco ~/Desktop/cat.jpg     # just look at one photo
 ```
 
 The finished program is a single file, `target/release/picco`, which you can
@@ -153,6 +154,12 @@ tests), `make testdata` (a test library in `testdata/library`, see
   be typed in or picked with the system dialog (**Browse…**). The tree opens to
   every watched folder. Changes apply on **OK**; the files themselves are not
   touched.
+- A photo given on the command line, or opened with Picco from the file
+  manager (**Open with**, or Picco as the default program for photos), opens
+  in the viewer at once, without waiting for the library. Its folder shows
+  until Picco closes (without the folders inside it) and is not kept;
+  **Add to Picco** at the top of the folder keeps it. On macOS the Finder does
+  not hand photos over to Picco yet.
 - The **Photo Tray** is hidden until **View → Photo Tray** turns it on; albums
   do its job for most. Then it sits at the bottom: while it is empty, it shows
   the selection; **Hold** (**Ctrl+H**) puts the selected photos into the tray,
