@@ -172,8 +172,10 @@ tests), `make testdata` (a test library in `testdata/library`, see
   tray (or on the selection if the tray is empty); **Unhold** takes photos out
   of it, **Clear** empties it. A **Photo Tray** section appears on the left. No
   files are moved.
-- Thumbnail size: the slider at the top right or **Ctrl+wheel** over the photos
-  (pinch on a touchpad); **Ctrl+1** / **Ctrl+2** — small and normal.
+- Thumbnails fill the width in rows: each keeps its proportions, and a row is
+  as wide as the window. Their size is the rows' height: the slider at the top
+  right or **Ctrl+wheel** over the photos (pinch on a touchpad); **Ctrl+1** /
+  **Ctrl+2** — small and normal.
 - The wheel scrolls the thumbnails with some weight: they glide on a little
   and spring back at the top and bottom (**Tools → Options… → Animations**
   turns it off).
@@ -242,7 +244,8 @@ tests), `make testdata` (a test library in `testdata/library`, see
   it is known where it was taken (the tooltip says the same).
 - **Starred** next to the search shows only starred photos, **Video** — only
   videos, **All** — everything again.
-- **View**: captions under the thumbnails (file name, caption, tags),
+- **View**: captions under the thumbnails (none by default; file name,
+  caption, tags),
   sorting (by date taken — the default —, name, size, reversed), showing
   hidden photos, the Photo Tray, slideshow. A file without a date taken sorts
   by the date in its name (`IMG_20220421_153012`), else by the earlier of its

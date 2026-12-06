@@ -54,6 +54,9 @@ pub struct ThumbCache {
     frame: u64,
     /// Photos drawn this frame whose thumbnails are not ready yet.
     shown: Vec<PathBuf>,
+    /// Width to height of every thumbnail made this run, kept when the
+    /// texture goes: the grid lays its rows out by them.
+    aspects: HashMap<PathBuf, f32>,
 }
 
 impl ThumbCache {
@@ -99,7 +102,7 @@ impl ThumbCache {
                 })
                 .expect("spawn thumbnail worker");
         }
-        Self { thumbs: HashMap::new(), shared, done, frame: 0, shown: Vec::new() }
+        Self { thumbs: HashMap::new(), shared, done, frame: 0, shown: Vec::new(), aspects: HashMap::new() }
     }
 
     /// Uploads finished thumbnails to the GPU. Call once per frame, before
@@ -112,6 +115,8 @@ impl ThumbCache {
             let Some(entry) = self.thumbs.get_mut(&path) else { continue };
             entry.thumb = match result {
                 Ok(image) => {
+                    let [width, height] = image.size;
+                    self.aspects.insert(path.clone(), width as f32 / height.max(1) as f32);
                     let name = path.to_string_lossy().into_owned();
                     Thumb::Ready(ctx.load_texture(name, image, egui::TextureOptions::LINEAR))
                 }
@@ -124,6 +129,11 @@ impl ThumbCache {
     #[cfg(test)]
     pub fn pending(&self) -> usize {
         self.thumbs.values().filter(|e| matches!(e.thumb, Thumb::Pending)).count()
+    }
+
+    /// Width to height of a photo's thumbnail, once one was made.
+    pub fn aspect(&self, path: &Path) -> Option<f32> {
+        self.aspects.get(path).copied()
     }
 
     /// Forgets a thumbnail so it is rendered again, e.g. after its edits changed.

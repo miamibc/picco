@@ -160,6 +160,8 @@ pub struct PiccoApp {
     scan_found: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     /// The photo under the pointer in the grid, last frame.
     hovered: Option<FileRef>,
+    /// Where Up and Down lead from the current photo, as the grid laid it out.
+    grid_nav: Option<grid::Nav>,
     thumbs: ThumbCache,
     thumb_size: f32,
     export: Option<ExportDialog>,
@@ -256,7 +258,7 @@ impl PiccoApp {
             starred_only: false,
             videos_only: false,
             show_hidden: false,
-            captions: CaptionMode::Filename,
+            captions: CaptionMode::None,
             sort_by: SortBy::Date,
             reverse: false,
             show_info: false,
@@ -279,6 +281,7 @@ impl PiccoApp {
             scan: None,
             scan_found: Default::default(),
             hovered: None,
+            grid_nav: None,
             thumbs: ThumbCache::new(ctx, persist_settings),
             thumb_size: 160.0,
             export: None,
@@ -3048,6 +3051,7 @@ impl PiccoApp {
             };
             let output = grid::show(ui, view, &mut self.thumbs);
             self.hovered = output.hovered;
+            self.grid_nav = output.nav;
             if let Some(folder) = output.add_folder {
                 self.status = tr!("Adding {folder}", folder = folder.display());
                 self.watch_folder(ui.ctx(), folder);
@@ -3252,11 +3256,22 @@ impl PiccoApp {
         if keys.export && !self.targets().is_empty() {
             self.open_export();
         }
-        let width = ui.available_width().max(self.thumb_size);
-        let columns = grid::columns_for(width, self.thumb_size, ui.spacing().item_spacing.x) as isize;
-        // A page is about the rows that fit on screen.
-        let rows = (ui.ctx().content_rect().height() * 0.6 / (self.thumb_size + 16.0)).floor().max(1.0) as isize;
-        self.step(keys.vertical * columns + keys.horizontal + keys.page * rows * columns);
+        // Up and down go to the photo nearest across in the row above or
+        // below, as the grid laid them out; with none current, to the first.
+        let nav = self.grid_nav.unwrap_or_default();
+        let target = match (keys.vertical.signum(), keys.page.signum()) {
+            (-1, _) => nav.up,
+            (1, _) => nav.down,
+            (_, -1) => nav.page_up,
+            (_, 1) => nav.page_down,
+            _ => None,
+        };
+        if let Some(at) = target {
+            self.current = Some(at);
+            self.selection = BTreeSet::from([at]);
+        } else if self.current.is_none() || keys.horizontal != 0 {
+            self.step(keys.horizontal + keys.vertical + keys.page);
+        }
         if keys.edge != 0 {
             let listing = self.listing();
             let end = if keys.edge > 0 { listing.last() } else { listing.first() };

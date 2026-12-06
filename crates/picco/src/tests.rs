@@ -1106,7 +1106,8 @@ fn drag_a_rectangle_to_select() {
     wait_until(&mut harness, "the folder scan", |app| app.folder_count() == 1);
     let (b, c) = (harness.get_by_label("b.png").rect(), harness.get_by_label("c.png").rect());
 
-    // From the empty space below c, up and left into b.
+    // From the empty space below c (alone in the second row), up and left
+    // into b: a, at the left of b, is in the band too.
     let start = c.right_bottom() + egui::vec2(10.0, 30.0);
     harness.drag_at(start);
     harness.step();
@@ -1119,9 +1120,9 @@ fn drag_a_rectangle_to_select() {
     harness.step();
     assert_eq!(harness.state().selected_count(), 2);
 
-    // Ctrl adds the next band to the selection.
-    let a = harness.get_by_label("a.png").rect();
-    let start = a.left_bottom() + egui::vec2(-2.0, 30.0);
+    // Ctrl adds the next band to the selection: from beside c into it.
+    let c = harness.get_by_label("c.png").rect();
+    let start = c.right_top() + egui::vec2(20.0, 10.0);
     harness.event(egui::Event::ModifiersChanged(Modifiers::COMMAND));
     harness.event(egui::Event::PointerButton {
         pos: start,
@@ -1132,10 +1133,10 @@ fn drag_a_rectangle_to_select() {
     harness.step();
     harness.event(egui::Event::PointerMoved(start + egui::vec2(10.0, -10.0)));
     harness.step();
-    harness.event(egui::Event::PointerMoved(a.center()));
+    harness.event(egui::Event::PointerMoved(c.center()));
     harness.step();
     harness.event(egui::Event::PointerButton {
-        pos: a.center(),
+        pos: c.center(),
         button: egui::PointerButton::Primary,
         pressed: false,
         modifiers: Modifiers::COMMAND,
@@ -2248,6 +2249,9 @@ fn batch_commands_search_and_filters() {
     let ini = fixture.ini();
     assert!(ini.contains("[a.png]\r\nrotate=rotate(1)") && ini.contains("[c.png]\r\nrotate=rotate(1)"), "{ini}");
     assert!(!ini.contains("[b.png]\r\nbackuphash=4242\r\nrotate"), "b.png was not selected: {ini}");
+    // Turned, a and c are tall now: the row is laid out again once they are drawn.
+    wait_until(&mut harness, "the turned thumbnails", |app| app.thumbnails_pending() == 0);
+    harness.run_steps(2);
 
     harness.get_by_label("a.png").click();
     harness.step();

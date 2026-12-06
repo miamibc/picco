@@ -178,43 +178,79 @@ pub struct GridOutput {
     pub hovered: Option<FileRef>,
     /// "Add Folder" was clicked on a missing photo's tile.
     pub add_folder: Option<PathBuf>,
+    /// Where the arrow keys lead from the current photo, up and down.
+    pub nav: Option<Nav>,
 }
 
-/// How many cells fit across `width`, with `spacing` between them.
-pub fn columns_for(width: f32, thumb_size: f32, spacing: f32) -> usize {
-    (((width + spacing) / (thumb_size + 8.0 + spacing)).floor() as usize).max(1)
+/// The photos above and below the current one, a row and a page away, in
+/// its own section.
+#[derive(Clone, Copy, Default)]
+pub struct Nav {
+    pub up: Option<FileRef>,
+    pub down: Option<FileRef>,
+    pub page_up: Option<FileRef>,
+    pub page_down: Option<FileRef>,
 }
 
 const HEADER_HEIGHT: f32 = 44.0;
 const NOTE_HEIGHT: f32 = 18.0;
+/// Between tiles, across and down.
+const GAP: f32 = 6.0;
+/// Under a tile, when captions are on.
+const CAPTION_HEIGHT: f32 = 18.0;
+/// A tile widens to fill its row by this much at most, as in the design; the
+/// last row of a section keeps its natural widths.
+const MAX_STRETCH: f32 = 1.6;
+/// Corners of the thumbnails.
+const THUMB_RADIUS: u8 = 6;
+
+/// One tile: where it starts across, how wide it is, its row in the section.
+#[derive(Clone, Copy)]
+struct Tile {
+    x: f32,
+    width: f32,
+    row: usize,
+}
 
 /// Where everything goes, in content coordinates (top of the grid at y = 0).
+/// Rows are all as high as the thumbnail size; the photos in a row keep their
+/// proportions and fill its width.
 struct Layout {
-    columns: usize,
-    cell: egui::Vec2,
-    step: egui::Vec2,
+    /// The pictures' height.
+    row_height: f32,
+    /// A tile with its caption.
+    cell_height: f32,
+    /// From one row to the next.
+    step_y: f32,
     /// Per section: top of its header (or first row) and of its first row.
     tops: Vec<(f32, f32)>,
+    /// Per section: its tiles, and the first tile of each row, then the end.
+    tiles: Vec<Vec<Tile>>,
+    rows: Vec<Vec<usize>>,
     height: f32,
 }
 
 impl Layout {
-    fn new(view: &GridView<'_>, width: f32, spacing: egui::Vec2) -> Self {
-        let text_height = if view.captions == CaptionMode::None { 0.0 } else { 18.0 };
-        let cell = egui::vec2(view.thumb_size + 8.0, view.thumb_size + 8.0 + text_height);
-        let step = cell + spacing;
-        let columns = columns_for(width, view.thumb_size, spacing.x);
+    /// `aspect` gives the width to height of the tile at (section, slot).
+    fn new(view: &GridView<'_>, width: f32, aspect: impl Fn(usize, usize) -> f32) -> Self {
+        let row_height = view.thumb_size;
+        let cell_height = row_height + if view.captions == CaptionMode::None { 0.0 } else { CAPTION_HEIGHT };
+        let step_y = cell_height + GAP;
         let mut y = 0.0;
-        let mut tops = Vec::new();
-        for section in view.sections {
+        let (mut tops, mut all_tiles, mut all_rows) = (Vec::new(), Vec::new(), Vec::new());
+        for (s, section) in view.sections.iter().enumerate() {
             let header = section
                 .header
                 .as_ref()
                 .map_or(0.0, |h| HEADER_HEIGHT + if h.note.is_some() { NOTE_HEIGHT } else { 0.0 });
+            let natural: Vec<f32> = (0..section.len()).map(|slot| aspect(s, slot) * row_height).collect();
+            let (tiles, rows) = justify(&natural, width);
             tops.push((y, y + header));
-            y += header + section.len().div_ceil(columns) as f32 * step.y;
+            y += header + (rows.len() - 1) as f32 * step_y;
+            all_tiles.push(tiles);
+            all_rows.push(rows);
         }
-        Self { columns, cell, step, tops, height: y }
+        Self { row_height, cell_height, step_y, tops, tiles: all_tiles, rows: all_rows, height: y }
     }
 
     /// The section at height `y`.
@@ -222,18 +258,110 @@ impl Layout {
         self.tops.iter().rposition(|(top, _)| *top <= y)
     }
 
-    fn cell_rect(&self, section: usize, index: usize) -> egui::Rect {
-        let at = egui::pos2(
-            (index % self.columns) as f32 * self.step.x,
-            self.tops[section].1 + (index / self.columns) as f32 * self.step.y,
-        );
-        egui::Rect::from_min_size(at, self.cell)
+    /// Rows in section `s`.
+    fn row_count(&self, s: usize) -> usize {
+        self.rows[s].len() - 1
     }
+
+    /// The tiles of row `row` in section `s`.
+    fn row_slots(&self, s: usize, row: usize) -> std::ops::Range<usize> {
+        self.rows[s][row]..self.rows[s][row + 1]
+    }
+
+    /// A tile with its caption.
+    fn cell_rect(&self, section: usize, slot: usize) -> egui::Rect {
+        let tile = self.tiles[section][slot];
+        let top = self.tops[section].1 + tile.row as f32 * self.step_y;
+        egui::Rect::from_min_size(egui::pos2(tile.x, top), egui::vec2(tile.width, self.cell_height))
+    }
+}
+
+/// Lays tiles of `natural` widths into rows `width` wide: as many as fit,
+/// then widened together to fill the row (by [`MAX_STRETCH`] at most; a lone
+/// tile too wide for a row narrows to fit). The tiles, and where rows start.
+fn justify(natural: &[f32], width: f32) -> (Vec<Tile>, Vec<usize>) {
+    let mut tiles = Vec::with_capacity(natural.len());
+    let mut rows = vec![0];
+    let mut start = 0;
+    while start < natural.len() {
+        let (mut end, mut used) = (start + 1, natural[start]);
+        while end < natural.len() && used + GAP + natural[end] <= width {
+            used += GAP + natural[end];
+            end += 1;
+        }
+        let gaps = GAP * (end - start - 1) as f32;
+        let sum: f32 = natural[start..end].iter().sum();
+        let fill = ((width - gaps) / sum.max(1.0)).min(MAX_STRETCH);
+        let scale = if end == natural.len() { fill.min(1.0) } else { fill };
+        // Whole points, so the edges stay crisp and the gaps even.
+        let mut x = 0.0;
+        for &w in &natural[start..end] {
+            let right = (x + w * scale).round();
+            tiles.push(Tile { x, width: right - x, row: rows.len() - 1 });
+            x = right + GAP;
+        }
+        start = end;
+        rows.push(start);
+    }
+    (tiles, rows)
+}
+
+/// What was at the top of the view last frame: a row (or a header), the
+/// photo starting it (or the section), and where it was in the content.
+#[derive(Clone, Copy)]
+struct Anchor {
+    section: usize,
+    slot: Option<usize>,
+    photo: Option<FileRef>,
+    y: f32,
+}
+
+impl Anchor {
+    fn new(view: &GridView<'_>, layout: &Layout, offset: f32) -> Option<Self> {
+        let section = layout.section_at(offset + 1.0)?;
+        let rows_top = layout.tops[section].1;
+        let rows = layout.row_count(section);
+        let slot = (offset >= rows_top && rows > 0).then(|| {
+            let row = (((offset - rows_top) / layout.step_y).floor() as usize).min(rows - 1);
+            layout.rows[section][row]
+        });
+        let photo = Self::photo(view, section, slot);
+        Some(Anchor { section, slot, photo, y: Self::top(layout, section, slot) })
+    }
+
+    /// The photo in the tile, or the first of the section.
+    fn photo(view: &GridView<'_>, section: usize, slot: Option<usize>) -> Option<FileRef> {
+        let section = &view.sections[section];
+        let slot = slot.unwrap_or(0);
+        (slot < section.len()).then(|| section.slot(slot).ok().map(|i| section.items[i].0)).flatten()
+    }
+
+    fn top(layout: &Layout, section: usize, slot: Option<usize>) -> f32 {
+        slot.map_or(layout.tops[section].0, |slot| layout.cell_rect(section, slot).top())
+    }
+
+    /// How far it moved in the new layout; none if the grid shows other
+    /// photos there now.
+    fn moved(self, view: &GridView<'_>, layout: &Layout) -> Option<f32> {
+        let same = self.section < view.sections.len()
+            && self.slot.is_none_or(|slot| slot < layout.tiles[self.section].len())
+            && Self::photo(view, self.section, self.slot) == self.photo;
+        same.then(|| Self::top(layout, self.section, self.slot) - self.y)
+    }
+}
+
+/// Width to height of a photo's tile: its thumbnail's, once drawn; till then
+/// a usual shape.
+fn aspect(thumbs: &ThumbCache, file: &MediaFile) -> f32 {
+    thumbs.aspect(&file.path).unwrap_or(if file.kind == MediaKind::Video { 16.0 / 9.0 } else { 1.5 })
 }
 
 /// Draws the grid; only what is in view is laid out and painted.
 pub fn show(ui: &mut egui::Ui, view: GridView<'_>, thumbs: &mut ThumbCache) -> GridOutput {
-    let layout = Layout::new(&view, ui.available_width(), ui.spacing().item_spacing);
+    let layout = Layout::new(&view, ui.available_width(), |s, slot| {
+        let section = &view.sections[s];
+        section.slot(slot).map_or(1.0, |i| aspect(thumbs, section.items[i].1))
+    });
     let mut action = None;
     let mut action_section = None;
     let mut cells = Vec::new();
@@ -271,7 +399,12 @@ pub fn show(ui: &mut egui::Ui, view: GridView<'_>, thumbs: &mut ThumbCache) -> G
             offset = Some(rect.bottom() - last_height);
         }
     }
-    let programmatic = offset.is_some();
+    // Thumbnails arriving give tiles their real shapes, and rows above the
+    // view may change: what was at the top stays there.
+    let anchor_id = band_id.with("anchor");
+    let moved = ui.data(|d| d.get_temp::<Option<Anchor>>(anchor_id)).flatten().and_then(|a| a.moved(&view, &layout));
+    let moved = moved.filter(|m| offset.is_none() && m.abs() > 0.5);
+    let programmatic = offset.is_some() || moved.is_some();
     // Never past the end: the scroll area would show that for a frame and
     // then jump back.
     let end = if last_height > 0.0 { (layout.height - last_height).max(0.0) } else { f32::INFINITY };
@@ -279,10 +412,16 @@ pub fn show(ui: &mut egui::Ui, view: GridView<'_>, thumbs: &mut ThumbCache) -> G
     let mut kinetic: Kinetic = ui.data(|d| d.get_temp(kinetic_id)).unwrap_or_default();
     let wheel = if ui.rect_contains_pointer(ui.available_rect_before_wrap()) { wheel(ui) } else { (0.0, 0.0) };
     let (time, dt) = ui.input(|i| (i.time, i.stable_dt.min(0.05)));
+    // A glide goes on from where the anchor moved the view.
+    let actual = last_offset + moved.unwrap_or(0.0);
+    let shifted = moved.map(|m| kinetic.shift(m, actual.clamp(0.0, end)));
     let (offset, stretch) = match offset {
         Some(offset) => (Some(kinetic.jump(offset.clamp(0.0, end))), 0.0),
-        None if end.is_finite() && view.kinetic => kinetic.step(last_offset, end, wheel, time, dt),
-        None => (None, 0.0),
+        None if end.is_finite() && view.kinetic => {
+            let (offset, stretch) = kinetic.step(actual, end, wheel, time, dt);
+            (offset.or(shifted), stretch)
+        }
+        None => (shifted, 0.0),
     };
     if kinetic.moving(end) {
         ui.ctx().request_repaint();
@@ -296,6 +435,10 @@ pub fn show(ui: &mut egui::Ui, view: GridView<'_>, thumbs: &mut ThumbCache) -> G
     let band = ui.interact(ui.available_rect_before_wrap(), band_id, egui::Sense::drag());
     // The section a reorder drag started in: tiles only move within it.
     let drag_section_id = band_id.with("drag section");
+    // The grid springs back at its ends itself; egui's own spring would pull
+    // an offset set here back to the end of last frame's, shorter, content.
+    let scroll_style = ui.spacing().scroll;
+    ui.spacing_mut().scroll.kinetic.rubber_band = false;
     let output = area.show_viewport(ui, |ui, viewport| {
         let (content, _) =
             ui.allocate_exact_size(egui::vec2(ui.available_width(), layout.height), egui::Sense::hover());
@@ -311,15 +454,17 @@ pub fn show(ui: &mut egui::Ui, view: GridView<'_>, thumbs: &mut ThumbCache) -> G
                 let rect = egui::Rect::from_min_max(egui::pos2(0.0, top), egui::pos2(content.width(), rows_top));
                 paint_header(ui, header, rect.translate(origin));
             }
-            let first_row = ((viewport.top() - rows_top) / layout.step.y).floor().max(0.0) as usize;
-            let last_row = ((viewport.bottom() - rows_top) / layout.step.y).ceil().max(0.0) as usize;
-            let range = (first_row * layout.columns)..((last_row + 1) * layout.columns).min(section.len());
+            let rows = layout.row_count(s);
+            let first_row = (((viewport.top() - rows_top) / layout.step_y).floor().max(0.0) as usize).min(rows);
+            let last_row = ((viewport.bottom() - rows_top) / layout.step_y).ceil().max(0.0) as usize;
+            let range = layout.rows[s][first_row]..layout.rows[s][(last_row + 1).min(rows)];
             for slot in range {
                 let rect = layout.cell_rect(s, slot).translate(origin);
                 let i = match section.slot(slot) {
                     Ok(i) => i,
                     Err(missing) => {
-                        match paint_missing(ui, rect, view.thumb_size, (s, missing)) {
+                        let picture = egui::Rect::from_min_size(rect.min, egui::vec2(rect.width(), layout.row_height));
+                        match paint_missing(ui, picture, (s, missing)) {
                             MissingTile::AddFolder => add_folder = missing.folder.clone(),
                             MissingTile::Dragged => ui.data_mut(|d| {
                                 d.insert_temp(drag_section_id, s);
@@ -331,7 +476,7 @@ pub fn show(ui: &mut egui::Ui, view: GridView<'_>, thumbs: &mut ThumbCache) -> G
                 };
                 let (at, file) = section.items[i];
                 let response = ui.interact(rect, ui.scope_id().with(("cell", s, at)), egui::Sense::click_and_drag());
-                paint_cell(ui, &view, thumbs, rect, at, file);
+                paint_cell(ui, &view, thumbs, rect, layout.row_height, (at, file));
                 let name = file.name();
                 let selected = view.selection.contains(&at);
                 response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, &name));
@@ -383,9 +528,13 @@ pub fn show(ui: &mut egui::Ui, view: GridView<'_>, thumbs: &mut ThumbCache) -> G
             }
         }
     });
+    ui.spacing_mut().scroll = scroll_style;
     let offset = output.state.clamped_offset().y;
     ui.data_mut(|d| d.insert_temp(view_id, (offset, output.inner_rect.height())));
     let top_section = layout.section_at(offset + 1.0);
+    let anchor = Anchor::new(&view, &layout, offset);
+    ui.data_mut(|d| d.insert_temp(anchor_id, anchor));
+    let nav = view.current.and_then(|at| nav_from(&view, &layout, home, at, output.inner_rect.height()));
 
     // The band lives in content coordinates, so it keeps photos that scrolled away.
     let viewport = output.inner_rect;
@@ -446,7 +595,30 @@ pub fn show(ui: &mut egui::Ui, view: GridView<'_>, thumbs: &mut ThumbCache) -> G
             }
         }
     }
-    GridOutput { action, action_section, cells, top_section, offset, programmatic, hovered, add_folder }
+    GridOutput { action, action_section, cells, top_section, offset, programmatic, hovered, add_folder, nav }
+}
+
+/// Where Up, Down, Page Up and Page Down lead from the photo `at`: to the
+/// photo nearest across in the row that far away, within its section.
+fn nav_from(view: &GridView<'_>, layout: &Layout, home: Option<usize>, at: FileRef, height: f32) -> Option<Nav> {
+    let holds = |s: &usize| view.sections[*s].items.iter().any(|(r, _)| *r == at);
+    let s = home.filter(holds).or_else(|| (0..view.sections.len()).find(holds))?;
+    let section = &view.sections[s];
+    let tile = layout.tiles[s][section.slot_of(section.items.iter().position(|(r, _)| *r == at)?)];
+    let across = tile.x + tile.width / 2.0;
+    let rows = layout.row_count(s) as isize;
+    let page = ((height / layout.step_y).floor() as isize - 1).max(1);
+    let target = |delta: isize| {
+        let row = (tile.row as isize + delta).clamp(0, rows - 1) as usize;
+        let distance = |slot: &usize| {
+            let t = layout.tiles[s][*slot];
+            (t.x + t.width / 2.0 - across).abs()
+        };
+        let nearest = layout.row_slots(s, row).filter(|&slot| section.slot(slot).is_ok());
+        let slot = nearest.min_by(|a, b| distance(a).total_cmp(&distance(b)))?;
+        section.slot(slot).ok().map(|i| section.items[i].0)
+    };
+    Some(Nav { up: target(-1), down: target(1), page_up: target(-page), page_down: target(page) })
 }
 
 /// Rows decoded ahead above and below the view.
@@ -456,25 +628,25 @@ const NEAR_ROWS: f32 = 2.0;
 /// before above at the same distance), and how many thumbnails to keep:
 /// twice those on and near the screen, so a short scroll back finds them.
 fn prefetch(view: &GridView<'_>, layout: &Layout, viewport: egui::Rect, thumbs: &mut ThumbCache) {
-    let reach = NEAR_ROWS * layout.step.y;
+    let reach = NEAR_ROWS * layout.step_y;
     let mut rows = Vec::new();
     let mut keep = 0;
-    for (s, section) in view.sections.iter().enumerate() {
+    for s in 0..view.sections.len() {
         let rows_top = layout.tops[s].1;
         if rows_top > viewport.bottom() + reach {
             break;
         }
-        for row in 0..section.len().div_ceil(layout.columns) {
-            let top = rows_top + row as f32 * layout.step.y;
-            let above = top + layout.cell.y < viewport.top();
-            let gap = if above { viewport.top() - top - layout.cell.y } else { top - viewport.bottom() };
+        for row in 0..layout.row_count(s) {
+            let top = rows_top + row as f32 * layout.step_y;
+            let above = top + layout.cell_height < viewport.top();
+            let gap = if above { viewport.top() - top - layout.cell_height } else { top - viewport.bottom() };
             if gap > reach {
                 if above {
                     continue;
                 }
                 break;
             }
-            keep += layout.columns;
+            keep += layout.row_slots(s, row).len();
             // Rows on screen were drawn and asked for already.
             if gap > 0.0 {
                 rows.push((gap, above, s, row));
@@ -484,7 +656,7 @@ fn prefetch(view: &GridView<'_>, layout: &Layout, viewport: egui::Rect, thumbs: 
     rows.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
     let near = rows.into_iter().flat_map(|(_, _, s, row)| {
         let section = &view.sections[s];
-        let slots = row * layout.columns..((row + 1) * layout.columns).min(section.len());
+        let slots = layout.row_slots(s, row);
         slots.filter_map(move |slot| section.slot(slot).ok().map(|i| section.items[i].1))
     });
     thumbs.prefetch(near, keep * 2);
@@ -546,6 +718,13 @@ impl Kinetic {
     fn jump(&mut self, offset: f32) -> f32 {
         *self = Kinetic { position: offset, set: Some(offset), ..Kinetic::default() };
         offset
+    }
+
+    /// Moves along by `by` with the content, gliding on; the view goes to `to`.
+    fn shift(&mut self, by: f32, to: f32) -> f32 {
+        self.position += by;
+        self.set = self.set.map(|set| set + by);
+        to
     }
 
     /// Moves on by `dt` seconds with `wheel` from [`wheel`]: the offset for the
@@ -614,14 +793,8 @@ enum MissingTile {
 
 /// A black tile for an album photo Picco cannot show (in section `s`): which
 /// file, and the folder to add.
-fn paint_missing(
-    ui: &mut egui::Ui,
-    rect: egui::Rect,
-    thumb_size: f32,
-    (s, missing): (usize, &MissingPhoto),
-) -> MissingTile {
-    let image_area = egui::Rect::from_min_size(rect.min, egui::vec2(thumb_size + 8.0, thumb_size + 8.0)).shrink(4.0);
-    ui.painter().rect_filled(image_area, 2.0, egui::Color32::BLACK);
+fn paint_missing(ui: &mut egui::Ui, image_area: egui::Rect, (s, missing): (usize, &MissingPhoto)) -> MissingTile {
+    ui.painter().rect_filled(image_area, THUMB_RADIUS, egui::Color32::BLACK);
     // Short on the tile: the folder's own name; its whole path on hover.
     let (text, hover) = match &missing.folder {
         Some(folder) => {
@@ -683,15 +856,21 @@ fn paint_missing(
 /// before the photo at the index, and whether its bar shows after the photo
 /// before (at the end of a row, or of all).
 fn drop_index(layout: &Layout, section: usize, len: usize, at: egui::Pos2) -> (usize, bool) {
-    let row = ((at.y - layout.tops[section].1) / layout.step.y).floor().max(0.0) as usize;
-    let column = (at.x / layout.step.x).round().clamp(0.0, layout.columns as f32) as usize;
-    let to = (row * layout.columns + column).min(len);
-    (to, to > 0 && (column == layout.columns || to == len))
+    let rows = layout.row_count(section);
+    if rows == 0 {
+        return (0, false);
+    }
+    let row = (((at.y - layout.tops[section].1) / layout.step_y).floor().max(0.0) as usize).min(rows - 1);
+    let slots = layout.row_slots(section, row);
+    let (start, end) = (slots.start, slots.end);
+    let to = slots.into_iter().find(|&i| at.x < layout.tiles[section][i].x + layout.tiles[section][i].width / 2.0);
+    let to = to.unwrap_or(end).min(len);
+    (to, to > start && to == end)
 }
 
 /// A bar in the gap a dragged photo would land in.
 fn paint_insertion(ui: &egui::Ui, layout: &Layout, section: usize, (to, after): (usize, bool), origin: egui::Vec2) {
-    let gap = layout.step.x - layout.cell.x;
+    let gap = GAP;
     let (x, cell) = if after {
         let cell = layout.cell_rect(section, to - 1);
         (cell.right() + gap / 2.0, cell)
@@ -754,66 +933,78 @@ fn paint_cell(
     view: &GridView<'_>,
     thumbs: &mut ThumbCache,
     rect: egui::Rect,
-    at: FileRef,
-    file: &MediaFile,
+    row_height: f32,
+    (at, file): (FileRef, &MediaFile),
 ) {
-    let cell = view.thumb_size + 8.0;
-    let image_area = egui::Rect::from_min_size(rect.min, egui::vec2(cell, cell));
-    let inner = image_area.shrink(4.0);
-    let painter = ui.painter_at(rect);
-    if view.selection.contains(&at) {
-        painter.rect_filled(rect, 4.0, ui.visuals().selection.bg_fill);
-    }
-    if view.current == Some(at) {
-        painter.rect_stroke(rect.shrink(1.0), 4.0, ui.visuals().selection.stroke, egui::StrokeKind::Inside);
-    }
-    // Where the picture itself is, inside the cell.
-    let mut picture = inner;
+    let p = crate::theme::palette(ui);
+    let picture = egui::Rect::from_min_size(rect.min, egui::vec2(rect.width(), row_height));
+    // The ring of a selected photo sits just outside it.
+    let painter = ui.painter_at(rect.expand(5.0));
     match thumbs.get(&file.path, file.kind, &file.meta) {
         Thumb::Ready(texture) => {
-            let size = texture.size_vec2();
-            let scale = (view.thumb_size / size.x.max(size.y)).min(1.0);
-            let image_rect = egui::Rect::from_center_size(inner.center(), size * scale);
-            picture = image_rect;
             // Hidden photos are shown faded when hidden photos are listed.
             let tint = if file.meta.hidden { egui::Color32::from_white_alpha(110) } else { egui::Color32::WHITE };
-            painter.image(texture.id(), image_rect, full_uv(), tint);
+            egui::Image::new((texture.id(), picture.size()))
+                .uv(cover_uv(texture.size_vec2(), picture.size()))
+                .corner_radius(THUMB_RADIUS)
+                .tint(tint)
+                .paint_at(ui, picture);
         }
         Thumb::Pending => {
-            painter.rect_filled(inner, 2.0, ui.visuals().faint_bg_color);
+            painter.rect_filled(picture, THUMB_RADIUS, p.field);
         }
         Thumb::Failed => {
-            painter.rect_filled(inner, 2.0, ui.visuals().extreme_bg_color);
+            painter.rect_filled(picture, THUMB_RADIUS, p.field);
             painter.text(
-                inner.center(),
+                picture.center(),
                 egui::Align2::CENTER_CENTER,
                 "?",
                 egui::FontId::proportional(24.0),
-                ui.visuals().weak_text_color(),
+                p.text_faint,
             );
         }
     }
-    if file.meta.star {
-        paint_star(&painter, inner.left_bottom() + egui::vec2(4.0, -4.0), 16.0);
+    let radius = THUMB_RADIUS + 3;
+    if view.selection.contains(&at) {
+        let ring = egui::Stroke::new(3.0, p.accent);
+        painter.rect_stroke(picture.expand(2.0), radius, ring, egui::StrokeKind::Outside);
+    } else if view.current == Some(at) {
+        let ring = egui::Stroke::new(2.0, p.text_faint);
+        painter.rect_stroke(picture.expand(2.0), radius, ring, egui::StrokeKind::Outside);
     }
-    let mut corner = picture.right_top() + egui::vec2(-12.0, 12.0);
+    if file.meta.star {
+        paint_star(&painter, picture.left_bottom() + egui::vec2(6.0, -4.0), 16.0);
+    }
+    let mut corner = picture.right_top() + egui::vec2(-14.0, 14.0);
     for (icon, _) in badges(file) {
         painter.circle_filled(corner, 10.0, egui::Color32::from_black_alpha(150));
         icons::paint(&painter, corner, icon, 12.0, egui::Color32::WHITE);
         corner.x -= 22.0;
     }
-    // On the picture itself, in a dark disc like the badges, so it shows on
-    // any theme: a wide frame leaves the cell's corner on the bare background.
     if file.kind == MediaKind::Video {
-        let at = picture.right_bottom() + egui::vec2(-12.0, -12.0);
+        let at = picture.right_bottom() + egui::vec2(-14.0, -14.0);
         painter.circle_filled(at, 10.0, egui::Color32::from_black_alpha(150));
         icons::paint(&painter, at, icons::PLAY, 11.0, egui::Color32::WHITE);
     }
     if let Some(text) = view.captions.text(file) {
-        let color = ui.visuals().text_color();
-        let galley = painter.layout(text, egui::FontId::proportional(12.0), color, cell - 6.0);
-        let pos = egui::pos2(rect.center().x - galley.size().x / 2.0, image_area.max.y);
-        painter.galley(pos, galley, color);
+        let mut job = egui::text::LayoutJob::simple_singleline(text, egui::FontId::proportional(12.0), p.text_soft);
+        job.wrap = egui::text::TextWrapping::truncate_at_width(picture.width());
+        let galley = ui.fonts_mut(|f| f.layout_job(job));
+        let pos = egui::pos2(picture.center().x - galley.size().x / 2.0, picture.bottom() + 2.0);
+        painter.galley(pos, galley, p.text_soft);
+    }
+}
+
+/// The part of a picture `image` big that covers a frame `frame` big
+/// without stretching: its middle, cut at the sides or top and bottom.
+fn cover_uv(image: egui::Vec2, frame: egui::Vec2) -> egui::Rect {
+    let (picture, wanted) = (image.x / image.y.max(1.0), frame.x / frame.y.max(1.0));
+    if picture > wanted {
+        let part = wanted / picture;
+        egui::Rect::from_min_max(egui::pos2((1.0 - part) / 2.0, 0.0), egui::pos2((1.0 + part) / 2.0, 1.0))
+    } else {
+        let part = picture / wanted;
+        egui::Rect::from_min_max(egui::pos2(0.0, (1.0 - part) / 2.0), egui::pos2(1.0, (1.0 + part) / 2.0))
     }
 }
 
