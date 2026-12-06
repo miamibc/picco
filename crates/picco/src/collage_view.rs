@@ -85,13 +85,18 @@ impl CollageView {
     pub fn show(&mut self, ui: &mut egui::Ui) -> Option<CollageAction> {
         self.poll(ui.ctx());
         let mut action = None;
-        egui::Panel::left("collage_settings").resizable(false).default_size(250.0).show(ui, |ui| {
-            action = self.settings(ui);
-        });
-        egui::Panel::bottom("collage_tray").show(ui, |ui| self.tray(ui));
+        let p = crate::theme::palette(ui);
+        egui::Panel::left("collage_settings")
+            .resizable(false)
+            .default_size(250.0)
+            .frame(crate::theme::panel_frame(&p))
+            .show(ui, |ui| {
+                action = self.settings(ui);
+            });
+        egui::Panel::bottom("collage_tray").frame(crate::theme::panel_frame(&p)).show(ui, |ui| self.tray(ui));
         egui::CentralPanel::no_frame().show(ui, |ui| {
             let area = ui.max_rect();
-            ui.painter().rect_filled(area, 0.0, egui::Color32::from_gray(30));
+            ui.painter().rect_filled(area, 0.0, p.stage);
             match &self.preview {
                 Some((_, texture)) => {
                     let size = texture.size_vec2();

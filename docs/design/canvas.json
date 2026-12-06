@@ -1,0 +1,58 @@
+{
+  "v": 3,
+  "attachments": {},
+  "boards": {
+    "Edit.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "title": "3 · Правка",
+      "w": 1440,
+      "x": 3040,
+      "y": 0
+    },
+    "Main.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "title": "1 · Библиотека",
+      "w": 1440,
+      "x": 0,
+      "y": 0
+    },
+    "Viewer.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "title": "2 · Просмотр фото",
+      "w": 1440,
+      "x": 1520,
+      "y": 0
+    }
+  },
+  "createdOnFiles": {
+    "at": "2026-11-02T12:30:00Z",
+    "v": 1
+  },
+  "designSystems": [],
+  "launch": {
+    "view": "canvas"
+  },
+  "notes": {
+    "title": {
+      "kind": "title1",
+      "maxW": 4480,
+      "text": "Pico — тише интерфейс, больше фото",
+      "w": 240,
+      "x": 0,
+      "y": -300
+    }
+  },
+  "order": [
+    "Main.dc.html",
+    "Viewer.dc.html",
+    "Edit.dc.html"
+  ],
+  "pages": [],
+  "title": "Pico — редизайн"
+}

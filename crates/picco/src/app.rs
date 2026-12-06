@@ -329,7 +329,7 @@ impl PiccoApp {
             app.system_theme = crate::system_theme::watch(ctx);
         }
         app.apply_theme(ctx);
-        roomier(ctx);
+        crate::theme::apply(ctx, crate::theme::Accent::default());
         app.rescan(ctx);
         app
     }
@@ -2764,14 +2764,22 @@ impl PiccoApp {
 
     fn library(&mut self, ui: &mut egui::Ui) {
         self.hovered = None;
-        let sidebar = egui::Panel::left("folders").resizable(true).default_size(self.sidebar_width).show(ui, |ui| {
-            // A list, not buttons: rows as compact as egui makes them.
-            ui.spacing_mut().button_padding = egui::Style::default().spacing.button_padding;
-            self.folder_list(ui)
-        });
+        let p = crate::theme::palette(ui);
+        let sidebar = egui::Panel::left("folders")
+            .resizable(true)
+            .default_size(self.sidebar_width)
+            .frame(crate::theme::panel_frame(&p))
+            .show(ui, |ui| {
+                // A list, not buttons: rows as compact as egui makes them.
+                ui.spacing_mut().button_padding = egui::Style::default().spacing.button_padding;
+                self.folder_list(ui)
+            });
         self.sidebar_width = sidebar.response.rect.width().round();
         if self.show_tray {
-            let tray = egui::Panel::bottom("tray").show(ui, |ui| self.tray_panel(ui)).response;
+            let tray = egui::Panel::bottom("tray")
+                .frame(crate::theme::panel_frame(&p))
+                .show(ui, |ui| self.tray_panel(ui))
+                .response;
             if let Some(drag) = drop_target(ui, &tray) {
                 self.selection = drag.0.iter().copied().collect();
                 self.hold();
@@ -3131,6 +3139,7 @@ impl PiccoApp {
             let current = current.and_then(file);
             let target_files: Vec<&MediaFile> = targets.iter().filter_map(|&at| file(at)).collect();
             let panel = egui::Panel::right("info")
+                .frame(crate::theme::panel_frame(&crate::theme::palette(ui)))
                 .resizable(true)
                 .default_size(self.info_width)
                 .show(ui, |ui| self.info.show(ui, current, &target_files));
@@ -3164,6 +3173,8 @@ impl PiccoApp {
                 .filter_map(|&r| Some((r, self.folders.get(r.0).and_then(|f| f.files.get(r.1))?)))
                 .collect();
             let picked = egui::Panel::top("filmstrip")
+                .frame(crate::theme::stage_frame(&crate::theme::palette(ui)))
+                .show_separator_line(false)
                 .show(ui, |ui| filmstrip::show(ui, &items, Some(at), &[], &mut self.thumbs, str::to_owned, None))
                 .inner;
             if let Some(filmstrip::Pick::Clicked(other) | filmstrip::Pick::DoubleClicked(other)) = picked {
@@ -3652,7 +3663,7 @@ pub fn dialog_window<'a>(ctx: &egui::Context, title: &'a str) -> egui::Window<'a
 }
 
 /// Lists are not buttons: their rows stay as compact as egui makes them, while
-/// buttons get the roomier padding of [`roomier`].
+/// buttons get the roomier padding of [`crate::theme::apply`].
 pub fn list_rows(ui: &mut egui::Ui) {
     ui.spacing_mut().button_padding = egui::Style::default().spacing.button_padding;
 }
@@ -3704,15 +3715,6 @@ impl ShowDialog for egui::Window<'_> {
         });
         response
     }
-}
-
-/// egui's buttons are tight for a desktop app; give their labels more room.
-/// Window title bars, on the other hand, are thinner than egui's.
-fn roomier(ctx: &egui::Context) {
-    ctx.all_styles_mut(|style| {
-        style.spacing.button_padding = egui::vec2(16.0, 7.0);
-        style.spacing.window_margin = egui::Margin::symmetric(6, 4);
-    });
 }
 
 struct Keys {
@@ -4291,7 +4293,8 @@ impl eframe::App for PiccoApp {
             return;
         }
         if self.view == View::Collage {
-            egui::Panel::bottom("status").show(ui, |ui| self.status_bar(ui));
+            let p = crate::theme::palette(ui);
+            egui::Panel::bottom("status").frame(crate::theme::panel_frame(&p)).show(ui, |ui| self.status_bar(ui));
             self.collage(ui);
             return;
         }
@@ -4301,8 +4304,9 @@ impl eframe::App for PiccoApp {
             self.dialogs(&ui.ctx().clone());
             return;
         }
-        egui::Panel::top("menu").show(ui, |ui| self.menu_bar(ui));
-        egui::Panel::bottom("status").show(ui, |ui| self.status_bar(ui));
+        let p = crate::theme::palette(ui);
+        egui::Panel::top("menu").frame(crate::theme::panel_frame(&p)).show(ui, |ui| self.menu_bar(ui));
+        egui::Panel::bottom("status").frame(crate::theme::panel_frame(&p)).show(ui, |ui| self.status_bar(ui));
         if ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Num4)) {
             self.start_slideshow(ui.ctx());
         }

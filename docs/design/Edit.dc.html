@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Pico — правка фото</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0b0c0f}
+a{color:#7dd3fc}a:hover{color:#bae6fd}
+button{font:inherit;color:inherit}
+.ib:hover{background:rgba(255,255,255,0.08)}
+.tile:hover{background:#262a33 !important}
+.fx:hover img{transform:scale(1.04)}
+.ghost:hover{background:#262a33}
+</style>
+</helmet>
+<div style="width: 100%; height: 900px; display: flex; flex-direction: column; background: #0b0c0f; color: #e8eaee; font-family: Inter, system-ui, sans-serif; font-size: 13px; overflow: hidden">
+
+  <header style="flex: 0 0 auto; min-height: 56px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 8px 16px; box-sizing: border-box; border-bottom: 1px solid #1c1f25">
+    <a href="Viewer.dc.html" class="ib" style="display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px 0 8px; border-radius: 8px; color: #e8eaee; text-decoration: none; font-weight: 500">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 18l-6-6 6-6"></path></svg>
+      К просмотру
+    </a>
+    <div style="flex: 1 1 300px; min-width: 0; display: flex; flex-direction: column; align-items: center; line-height: 1.35">
+      <span style="font-weight: 600; font-size: 14px">ischia.jpg</span>
+      <span style="color: #8a92a0; font-size: 12px">{{statusLine}}</span>
+    </div>
+    <div style="display: flex; gap: 2px">
+      <button type="button" class="ib" onClick="{{undo}}" aria-label="Отменить (Ctrl+Z)" style="width: 36px; height: 36px; display: grid; place-items: center; border: 0; border-radius: 8px; background: transparent; cursor: pointer">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"></path><path d="M4 9h11a5 5 0 0 1 0 10h-3"></path></svg>
+      </button>
+      <button type="button" class="ib" aria-label="Вернуть (Ctrl+Y)" style="width: 36px; height: 36px; display: grid; place-items: center; border: 0; border-radius: 8px; background: transparent; cursor: pointer; color: #6b7280">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 14 5-5-5-5"></path><path d="M20 9H9a5 5 0 0 0 0 10h3"></path></svg>
+      </button>
+    </div>
+  </header>
+
+  <div style="flex: 1 1 0; min-height: 0; display: flex; flex-wrap: wrap">
+
+    <div style="flex: 999 1 560px; min-width: 0; height: 100%; position: relative; display: flex; align-items: center; justify-content: center; padding: 24px 40px 88px; box-sizing: border-box">
+      <img src="/_blob/50f3f5ba636a9c08efded3d40f679f69" alt="Скалы и виноградники Искьи" style="max-width: 100%; max-height: 100%; object-fit: contain; display: block; filter: {{photoFilter}}">
+
+      <div role="toolbar" aria-label="Сравнение и масштаб" style="position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); display: flex; align-items: center; gap: 2px; padding: 6px; background: #1c1f25; border: 1px solid #2e333d; border-radius: 12px; box-shadow: 0 14px 40px rgba(0,0,0,0.55); white-space: nowrap">
+        <button type="button" class="ghost" onMouseDown="{{holdOn}}" onMouseUp="{{holdOff}}" onMouseLeave="{{holdOff}}" aria-pressed="{{holding}}" style="display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; cursor: pointer">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="M12 5v14"></path><path d="M12 5h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-7z" fill="currentColor" opacity="0.35"></path></svg>
+          {{holdLabel}}
+        </button>
+        <span style="width: 1px; height: 22px; margin: 0 6px; background: #3a3f4a" aria-hidden="true"></span>
+        <span style="padding: 0 10px; color: #a0a7b4; font-variant-numeric: tabular-nums">78%</span>
+      </div>
+    </div>
+
+    <aside aria-label="Правка" style="flex: 1 1 320px; max-width: 360px; height: 100%; box-sizing: border-box; display: flex; flex-direction: column; background: #16181d; border-left: 1px solid #23262e">
+      <div style="padding: 14px 14px 0">
+        <div role="tablist" aria-label="Инструменты" style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; padding: 3px; background: #1e2128; border: 1px solid #2a2e37; border-radius: 9px">
+          <sc-for list="{{tabs}}" as="t" hint-placeholder-count="3">
+            <button type="button" role="tab" aria-selected="{{t.on}}" onClick="{{t.pick}}" style="height: 30px; border: 0; border-radius: 6px; cursor: pointer; font-weight: 500; background: {{t.bg}}; color: {{t.fg}}">{{t.label}}</button>
+          </sc-for>
+        </div>
+      </div>
+
+      <div style="flex: 1; min-height: 0; overflow-y: auto; padding: 16px 14px; display: flex; flex-direction: column; gap: 18px">
+
+        <sc-if value="{{isBasic}}" hint-placeholder-val="{{ false }}">
+          <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px">
+            <sc-for list="{{tools}}" as="tool" hint-placeholder-count="5">
+              <button type="button" class="tile" onClick="{{tool.apply}}" style="display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 12px; min-height: 78px; box-sizing: border-box; border: 1px solid #2a2e37; border-radius: 10px; background: #1b1e24; cursor: pointer; text-align: left">
+                <span style="width: 30px; height: 30px; display: grid; place-items: center; border-radius: 8px; background: #262a33; color: {{accent}}; font-weight: 700; font-size: 13px">{{tool.mark}}</span>
+                <span style="font-weight: 500; line-height: 1.25">{{tool.label}}</span>
+              </button>
+            </sc-for>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{isTune}}" hint-placeholder-val="{{ true }}">
+          <div style="display: flex; flex-direction: column; gap: 18px">
+            <figure style="margin: 0; padding: 10px; background: #111318; border: 1px solid #23262e; border-radius: 10px">
+              <svg role="img" aria-label="Гистограмма: красный, зелёный и синий каналы" viewBox="0 0 300 80" width="100%" height="80" preserveAspectRatio="none">
+                <path d="M0 80 L0 70 C30 64 45 40 70 42 C95 44 110 22 140 28 C170 34 190 18 215 30 C240 42 260 58 300 66 L300 80Z" fill="#f87171" opacity="0.45"></path>
+                <path d="M0 80 L0 74 C25 66 50 48 80 36 C110 24 130 30 160 20 C190 12 220 34 250 50 C270 60 285 70 300 72 L300 80Z" fill="#4ade80" opacity="0.4"></path>
+                <path d="M0 80 L0 60 C20 50 40 30 65 34 C90 38 115 52 145 46 C175 40 205 54 235 62 C260 68 280 74 300 76 L300 80Z" fill="#60a5fa" opacity="0.45"></path>
+              </svg>
+            </figure>
+            <sc-for list="{{sliders}}" as="s" hint-placeholder-count="4">
+              <label style="display: flex; flex-direction: column; gap: 6px">
+                <span style="display: flex; justify-content: space-between">
+                  <span style="font-weight: 500">{{s.label}}</span>
+                  <span style="color: #a0a7b4; font-variant-numeric: tabular-nums">{{s.value}}</span>
+                </span>
+                <input type="range" min="{{s.min}}" max="{{s.max}}" value="{{s.value}}" onChange="{{s.set}}" style="width: 100%; margin: 0; accent-color: {{accent}}">
+              </label>
+            </sc-for>
+            <button type="button" class="ghost" onClick="{{resetTune}}" style="align-self: flex-start; height: 32px; padding: 0 10px; border: 0; border-radius: 7px; background: transparent; color: #a0a7b4; cursor: pointer">Сбросить ползунки</button>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{isFx}}" hint-placeholder-val="{{ false }}">
+          <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px">
+            <sc-for list="{{effects}}" as="e" hint-placeholder-count="9">
+              <button type="button" class="fx" onClick="{{e.pick}}" aria-pressed="{{e.on}}" style="display: flex; flex-direction: column; gap: 6px; padding: 0; border: 0; background: transparent; cursor: pointer; text-align: left">
+                <span style="display: block; width: 100%; aspect-ratio: 1; border-radius: 8px; overflow: hidden; outline: {{e.ring}}; outline-offset: 2px">
+                  <img src="/_blob/50f3f5ba636a9c08efded3d40f679f69" alt="" style="width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .15s; filter: {{e.filter}}">
+                </span>
+                <span style="font-size: 12px; color: {{e.fg}}">{{e.label}}</span>
+              </button>
+            </sc-for>
+          </div>
+        </sc-if>
+
+        <div style="display: flex; flex-direction: column; gap: 8px; padding-top: 14px; border-top: 1px solid #23262e">
+          <div style="display: flex; justify-content: space-between; align-items: center">
+            <span style="font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #8a92a0">Применено</span>
+            <sc-if value="{{hasEdits}}" hint-placeholder-val="{{ true }}">
+              <button type="button" class="ghost" onClick="{{resetAll}}" style="height: 28px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: #a0a7b4; cursor: pointer; font-size: 12px">Отменить все</button>
+            </sc-if>
+          </div>
+          <sc-if value="{{hasEdits}}" hint-placeholder-val="{{ true }}">
+            <div style="display: flex; flex-wrap: wrap; gap: 6px">
+              <sc-for list="{{applied}}" as="a" hint-placeholder-count="2">
+                <span style="height: 26px; padding: 0 10px; display: inline-flex; align-items: center; border-radius: 13px; background: #262a33; font-size: 12px">{{a}}</span>
+              </sc-for>
+            </div>
+          </sc-if>
+          <sc-if value="{{noEdits}}" hint-placeholder-val="{{ false }}">
+            <span style="color: #8a92a0; font-size: 12px">Правок нет. Фото и так прекрасно.</span>
+          </sc-if>
+        </div>
+      </div>
+
+      <div style="flex: 0 0 auto; padding: 12px 14px 14px; border-top: 1px solid #23262e; display: flex; flex-direction: column; gap: 8px">
+        <div style="display: flex; gap: 8px">
+          <button type="button" style="flex: 1; height: 38px; border: 0; border-radius: 9px; background: {{accent}}; color: #06202e; font-weight: 600; cursor: pointer">Сохранить</button>
+          <button type="button" class="ghost" style="flex: 1; height: 38px; border: 1px solid #343944; border-radius: 9px; background: transparent; font-weight: 500; cursor: pointer">Сохранить копию</button>
+        </div>
+        <span style="font-size: 12px; color: #8a92a0; line-height: 1.4">Пока не нажато «Сохранить», файл не меняется — правки живут в .picasa.ini.</span>
+      </div>
+    </aside>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#38bdf8","options":["#38bdf8","#f59e0b","#a78bfa","#34d399"]},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { tab: 'tune', fill: 18, hl: 0, sh: 12, temp: 10, hist: ['Автоконтраст'], fx: null, hold: false };
+  }
+  renderVals() {
+    const accent = this.props.accent ?? '#38bdf8';
+    const st = this.state;
+    const FX = [
+      { id: 'bw', label: 'Ч/Б', f: 'grayscale(1)' },
+      { id: 'sepia', label: 'Сепия', f: 'sepia(0.8)' },
+      { id: 'warm', label: 'Тёплый тон', f: 'sepia(0.3) saturate(1.3)' },
+      { id: 'sat', label: 'Насыщенность', f: 'saturate(1.8)' },
+      { id: 'soft', label: 'Мягкий фокус', f: 'blur(1.5px) brightness(1.05)' },
+      { id: 'glow', label: 'Свечение', f: 'brightness(1.2) contrast(0.9)' },
+      { id: 'sharp', label: 'Резкость', f: 'contrast(1.25)' },
+      { id: 'cool', label: 'Холодный', f: 'hue-rotate(14deg) saturate(0.9)' },
+      { id: 'fade', label: 'Выцветание', f: 'contrast(0.8) saturate(0.7) brightness(1.1)' }
+    ];
+    const tuned = st.fill !== 0 || st.hl !== 0 || st.sh !== 0 || st.temp !== 0;
+    const fxObj = FX.find((x) => x.id === st.fx);
+    let filter = 'none';
+    if (!st.hold) {
+      const b = 1 + st.fill / 250 - st.sh / 500;
+      const c = 1 + st.hl / 300 + st.sh / 400 + (st.hist.indexOf('Автоконтраст') >= 0 ? 0.08 : 0);
+      const s = 1 + Math.max(st.temp, 0) / 300 + (st.hist.indexOf('Автоцвет') >= 0 ? 0.12 : 0);
+      const sep = Math.max(st.temp, 0) / 400;
+      const hue = Math.min(st.temp, 0) * -0.15;
+      filter = 'brightness(' + b.toFixed(3) + ') contrast(' + c.toFixed(3) + ') saturate(' + s.toFixed(3) + ') sepia(' + sep.toFixed(3) + ') hue-rotate(' + hue.toFixed(1) + 'deg)' + (fxObj ? ' ' + fxObj.f : '');
+    }
+    const applied = st.hist.slice();
+    if (tuned) applied.push('Настройка света');
+    if (fxObj) applied.push(fxObj.label);
+    const mkSlider = (key, label, min, max) => ({
+      label, min, max, value: st[key],
+      set: (e) => { const o = {}; o[key] = Number(e.target.value); this.setState(o); }
+    });
+    const add = (name) => () => {
+      if (this.state.hist.indexOf(name) < 0) this.setState({ hist: this.state.hist.concat([name]) });
+    };
+    const tab = (id, label) => ({
+      label, on: st.tab === id,
+      bg: st.tab === id ? '#323743' : 'transparent',
+      fg: st.tab === id ? '#ffffff' : '#a0a7b4',
+      pick: () => this.setState({ tab: id })
+    });
+    return {
+      accent,
+      statusLine: applied.length ? 'Правок: ' + applied.length + ' · файл не изменён' : 'Без правок',
+      photoFilter: filter,
+      holding: st.hold,
+      holdLabel: st.hold ? 'Оригинал' : 'Держите — оригинал',
+      holdOn: () => this.setState({ hold: true }),
+      holdOff: () => { if (this.state.hold) this.setState({ hold: false }); },
+      tabs: [tab('basic', 'Основное'), tab('tune', 'Настройка'), tab('fx', 'Эффекты')],
+      isBasic: st.tab === 'basic', isTune: st.tab === 'tune', isFx: st.tab === 'fx',
+      tools: [
+        { label: 'Кадрировать', mark: '⌗', apply: add('Кадр') },
+        { label: 'Выровнять', mark: '∠', apply: add('Выравнивание') },
+        { label: 'Мне повезёт', mark: '✦', apply: add('Мне повезёт') },
+        { label: 'Автоконтраст', mark: '◐', apply: add('Автоконтраст') },
+        { label: 'Автоцвет', mark: '◑', apply: add('Автоцвет') }
+      ],
+      sliders: [
+        mkSlider('fill', 'Заполняющий свет', 0, 100),
+        mkSlider('hl', 'Светлые участки', 0, 100),
+        mkSlider('sh', 'Тени', 0, 100),
+        mkSlider('temp', 'Цветовая температура', -100, 100)
+      ],
+      resetTune: () => this.setState({ fill: 0, hl: 0, sh: 0, temp: 0 }),
+      effects: FX.map((x) => ({
+        label: x.label, filter: x.f, on: st.fx === x.id,
+        ring: st.fx === x.id ? '2px solid ' + accent : '2px solid transparent',
+        fg: st.fx === x.id ? '#ffffff' : '#a0a7b4',
+        pick: () => this.setState({ fx: this.state.fx === x.id ? null : x.id })
+      })),
+      applied,
+      hasEdits: applied.length > 0,
+      noEdits: applied.length === 0,
+      undo: () => {
+        if (this.state.fx) return this.setState({ fx: null });
+        if (this.state.hist.length) this.setState({ hist: this.state.hist.slice(0, -1) });
+      },
+      resetAll: () => this.setState({ fill: 0, hl: 0, sh: 0, temp: 0, hist: [], fx: null })
+    };
+  }
+}
+</script>
+</body>
+</html>

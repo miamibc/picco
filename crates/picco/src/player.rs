@@ -389,7 +389,8 @@ impl Player {
         let now = ui.input(|i| i.time);
         let mut action = None;
 
-        egui::Panel::bottom("player_controls").show(ui, |ui| {
+        let frame = crate::theme::stage_frame(&crate::theme::palette(ui));
+        egui::Panel::bottom("player_controls").frame(frame).show_separator_line(false).show(ui, |ui| {
             ui.horizontal(|ui| {
                 let label = if playback.is_playing() { tr!("⏸ Pause") } else { tr!("▶ Play") };
                 if ui.button(label).on_hover_text(tr!("/ or Space")).clicked() {

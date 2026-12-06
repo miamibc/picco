@@ -298,12 +298,19 @@ impl Viewer {
         let mut action = None;
 
         if !self.full_screen {
-            egui::Panel::bottom("viewer_tools").show(ui, |ui| {
-                if let Some(a) = self.toolbar(ui, file, position) {
-                    action = Some(a);
-                }
-            });
-            egui::Panel::top("viewer_info").show(ui, |ui| self.info_line(ui, file));
+            let p = crate::theme::palette(ui);
+            egui::Panel::bottom("viewer_tools").frame(crate::theme::stage_frame(&p)).show_separator_line(false).show(
+                ui,
+                |ui| {
+                    if let Some(a) = self.toolbar(ui, file, position) {
+                        action = Some(a);
+                    }
+                },
+            );
+            egui::Panel::top("viewer_info")
+                .frame(crate::theme::stage_frame(&p))
+                .show_separator_line(false)
+                .show(ui, |ui| self.info_line(ui, file));
         }
         if file.kind == MediaKind::Video {
             // Videos get the player instead of the photo editor.
@@ -317,7 +324,8 @@ impl Viewer {
         }
         self.player.stop();
         if !self.full_screen && (self.show_edit_panel || self.tool.is_some()) {
-            egui::Panel::left("edit_panel").resizable(false).default_size(240.0).show(ui, |ui| {
+            let frame = crate::theme::panel_frame(&crate::theme::palette(ui));
+            egui::Panel::left("edit_panel").resizable(false).default_size(240.0).frame(frame).show(ui, |ui| {
                 egui::ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| {
                     if let Some(a) = self.edit_panel(ui, file) {
                         action = Some(a);
@@ -871,7 +879,7 @@ impl Viewer {
         let background = ui.interact(area, ui.scope_id().with("backdrop"), egui::Sense::click());
         let mut double_clicked = false;
         let mut action = None;
-        ui.painter().rect_filled(area, 0.0, egui::Color32::from_gray(16));
+        ui.painter().rect_filled(area, 0.0, crate::theme::palette(ui).stage);
         // Handles are cheap to clone and keep `self` free for the zoom state.
         if let Some((key, texture)) = self.texture.clone() {
             let size = self.shown_size(&key, &texture);

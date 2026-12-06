@@ -15,6 +15,7 @@ mod star;
 mod system_theme;
 #[cfg(test)]
 mod tests;
+mod theme;
 mod thumbs;
 mod tools;
 mod viewer;
