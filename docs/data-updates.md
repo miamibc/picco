@@ -128,6 +128,17 @@ Rebuilds `crates/picco/assets/licenses.txt` (the list in **Help → About**) fro
 `cargo metadata`. Run it after any change of dependencies in `Cargo.toml` or a
 `cargo update`, then commit `licenses.txt`.
 
+## Fonts
+
+```sh
+make fonts
+```
+
+Downloads Inter (the interface font, SIL Open Font License) and cuts its
+Regular, Medium and SemiBold down to Latin, Cyrillic, Greek and common signs
+into `crates/picco/assets/fonts/`, with its license. Needs fontTools
+(`pip install fonttools`). The version is `INTER_VERSION` in the `Makefile`.
+
 ## Agreement of fields across metadata kinds (the "!" badge)
 
 A photo can store the same thing — a title, an author, a date — in EXIF, XMP,

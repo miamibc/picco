@@ -124,6 +124,17 @@ make licenses
 из `cargo metadata`. Запускать после любой смены зависимостей в `Cargo.toml`
 или `cargo update`, затем закоммитить `licenses.txt`.
 
+## Шрифты
+
+```sh
+make fonts
+```
+
+Скачивает Inter (шрифт интерфейса, SIL Open Font License) и урезает его
+начертания Regular, Medium и SemiBold до латиницы, кириллицы, греческого и
+обычных знаков в `crates/picco/assets/fonts/`, вместе с лицензией. Нужен
+fontTools (`pip install fonttools`). Версия — `INTER_VERSION` в `Makefile`.
+
 ## Совпадение полей из разных метаданных (значок «!»)
 
 Одно и то же — название, автора, дату — фото может хранить сразу в EXIF, XMP,

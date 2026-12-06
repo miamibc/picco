@@ -3,7 +3,7 @@
 
 PICTURES ?= $(HOME)/Pictures
 
-.PHONY: all build release windows run test lint fmt check testdata tour screenshots logo licenses po places exif-tags maker-tags install clean
+.PHONY: all build release windows run test lint fmt check testdata tour screenshots logo licenses po places exif-tags maker-tags fonts install clean
 
 all: release
 
@@ -93,6 +93,16 @@ NE_URL = https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/g
 
 # Place names for Places: GeoNames towns, Natural Earth countries, seas and
 # continents, packed into crates/picco-core/data/places.bin.
+# The fonts built into Picco: Inter, cut down to the letters Picco needs
+# (needs fontTools; see docs/data-updates.md).
+INTER_VERSION = 4.1
+
+fonts:
+	mkdir -p $(DATA_DL)/fonts
+	curl -fL -o $(DATA_DL)/fonts/Inter.zip https://github.com/rsms/inter/releases/download/v$(INTER_VERSION)/Inter-$(INTER_VERSION).zip
+	cd $(DATA_DL)/fonts && unzip -o -q Inter.zip -d inter
+	python3 -I crates/picco/assets/fonts/make_fonts.py $(DATA_DL)/fonts crates/picco/assets/fonts
+
 places:
 	mkdir -p $(DATA_DL)
 	curl -fL -o $(DATA_DL)/cities1000.zip https://download.geonames.org/export/dump/cities1000.zip

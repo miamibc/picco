@@ -164,8 +164,37 @@ pub fn palette(ui: &egui::Ui) -> Palette {
     Palette::new(ui.visuals().dark_mode, accent())
 }
 
+/// The weights of Inter built in besides the regular one, as font families.
+pub const MEDIUM: &str = "medium";
+pub const SEMIBOLD: &str = "semibold";
+
+/// Text in a weight of Inter ([`MEDIUM`], [`SEMIBOLD`]).
+pub fn weight(name: &str, size: f32) -> egui::FontId {
+    egui::FontId::new(size, egui::FontFamily::Name(name.into()))
+}
+
+/// Puts Inter (assets/fonts, SIL Open Font License) first for all text, with
+/// egui's own fonts behind it for the signs Inter lacks; eframe looks into
+/// the system's fonts for the rest (Chinese, Arabic and so on).
+pub fn install_fonts(ctx: &egui::Context) {
+    let mut fonts = egui::FontDefinitions::default();
+    let fallbacks = fonts.families.get(&egui::FontFamily::Proportional).cloned().unwrap_or_default();
+    for (name, family, bytes) in [
+        ("Inter", None, &include_bytes!("../assets/fonts/Inter-Regular.ttf")[..]),
+        ("Inter Medium", Some(MEDIUM), &include_bytes!("../assets/fonts/Inter-Medium.ttf")[..]),
+        ("Inter SemiBold", Some(SEMIBOLD), &include_bytes!("../assets/fonts/Inter-SemiBold.ttf")[..]),
+    ] {
+        fonts.font_data.insert(name.into(), std::sync::Arc::new(egui::FontData::from_static(bytes)));
+        let family = family.map_or(egui::FontFamily::Proportional, |f| egui::FontFamily::Name(f.into()));
+        let mut list = vec![name.to_owned()];
+        list.extend(fallbacks.iter().cloned());
+        fonts.families.insert(family, list);
+    }
+    ctx.set_fonts(fonts);
+}
+
 /// Sets the accent and gives the light and the dark style Picco's colours,
-/// corners and spacing.
+/// corners, spacing and text sizes.
 pub fn apply(ctx: &egui::Context, accent: Accent) {
     let index = Accent::ALL.iter().position(|a| *a == accent).unwrap_or(0);
     ACCENT.store(index as u8, Ordering::Relaxed);
@@ -180,6 +209,15 @@ pub fn apply(ctx: &egui::Context, accent: Accent) {
             spacing.window_margin = egui::Margin::symmetric(10, 8);
             spacing.menu_margin = egui::Margin::same(6);
             spacing.slider_rail_height = 4.0;
+            use egui::{FontFamily::Proportional, FontId, TextStyle};
+            style.text_styles = [
+                (TextStyle::Small, FontId::new(11.0, Proportional)),
+                (TextStyle::Body, FontId::new(13.0, Proportional)),
+                (TextStyle::Button, FontId::new(13.0, Proportional)),
+                (TextStyle::Heading, weight(SEMIBOLD, 18.0)),
+                (TextStyle::Monospace, FontId::monospace(12.0)),
+            ]
+            .into();
         });
     }
 }

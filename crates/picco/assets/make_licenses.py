@@ -64,6 +64,10 @@ DATA AND RECIPES
   Creative Kit effect recipes follow the Picnik source by Google.
     License: Apache-2.0, https://www.apache.org/licenses/LICENSE-2.0
 
+FONTS
+  Inter (rsms.me/inter), (c) The Inter Project Authors.
+    License: SIL Open Font License 1.1, https://openfontlicense.org
+
 PROGRAMS PICCO CALLS WHEN INSTALLED (not shipped with Picco)
   FFmpeg (ffmpeg, ffprobe, ffplay) for video: LGPL-2.1 or GPL-2.0,
     https://ffmpeg.org/legal.html

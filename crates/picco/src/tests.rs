@@ -585,6 +585,8 @@ fn undo_and_redo_edits() {
     harness.step();
     assert_eq!(filters(&fixture).as_deref(), Some("filters=bw=1;sepia=1;"));
 
+    harness.get_by_label("Undo All Edits").scroll_to_me();
+    harness.run_steps(8);
     harness.get_by_label("Undo All Edits").click();
     harness.step();
     assert_eq!(filters(&fixture), None);
@@ -1678,6 +1680,8 @@ fn edit_panel_writes_filters_and_renders_them() {
         fixture.ini()
     );
 
+    harness.get_by_label("Undo All Edits").scroll_to_me();
+    harness.run_steps(8);
     harness.get_by_label("Undo").click();
     harness.step();
     assert!(fixture.ini().contains("filters=bw=1;\r\n"), "{}", fixture.ini());

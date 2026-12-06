@@ -329,6 +329,7 @@ impl PiccoApp {
             app.system_theme = crate::system_theme::watch(ctx);
         }
         app.apply_theme(ctx);
+        crate::theme::install_fonts(ctx);
         crate::theme::apply(ctx, crate::theme::Accent::default());
         app.rescan(ctx);
         app
