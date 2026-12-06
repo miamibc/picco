@@ -670,7 +670,7 @@ fn home_end_and_full_screen_in_viewer() {
     harness.step();
     assert!(!harness.state().is_full_screen());
     assert!(harness.state().is_viewing());
-    harness.get_by_label("Menu");
+    harness.get_by_label("Back to Library");
 
     harness.get_by_label("Full screen (F or F11; Esc to leave)").click();
     harness.step();

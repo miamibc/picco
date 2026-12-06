@@ -3539,26 +3539,83 @@ impl PiccoApp {
             .filter_map(|r| self.folders.get(r.0)?.files.get(r.1))
             .collect();
         self.viewer.prepare_ahead(ui.ctx(), file, &neighbours);
+        self.viewer_action(ui.ctx(), action, at, listing.len());
+    }
+
+    /// The bar over the photo in the viewer, where the top bar is elsewhere.
+    fn photo_header(&mut self, ui: &mut egui::Ui) {
+        let Some(at) = self.current else { return };
+        let Some(file) = self.file(at).cloned() else { return };
+        let back = self.source_title(Some(&file));
+        let delete = if matches!(self.source, Some(Source::Album(_))) {
+            tr!("Remove from Album")
+        } else {
+            tr!("Move to Trash…")
+        };
+        let p = crate::theme::palette(ui);
+        let frame = crate::theme::stage_frame(&p).inner_margin(egui::Margin::symmetric(16, 8));
+        let viewer = &self.viewer;
+        let info = self.show_info;
+        let action = egui::Panel::top("viewer_header")
+            .frame(frame)
+            .show_separator_line(false)
+            .show(ui, |ui| viewer.header(ui, &file, &back, info, delete))
+            .inner;
+        self.viewer_action(ui.ctx(), action, at, 0);
+    }
+
+    /// The name of what is listed: a folder, an album, a month, …; `file`
+    /// stands for its folder where nothing is picked.
+    fn source_title(&self, file: Option<&MediaFile>) -> String {
+        if !self.search.trim().is_empty() {
+            return tr!("Search results").into();
+        }
+        match &self.source {
+            Some(Source::All) => tr!("All Photos").into(),
+            Some(Source::Starred) => tr!("Starred Photos").into(),
+            Some(Source::Tray) => tr!("Photo Tray").into(),
+            Some(Source::Album(token)) => self.album_name(token).unwrap_or_default(),
+            Some(Source::Month(key)) => crate::i18n::month_label(key),
+            Some(Source::Place(key)) => library::places(&self.folders)
+                .into_iter()
+                .find(|p| &p.key == key)
+                .map_or_else(|| key.clone(), |p| p.label()),
+            Some(Source::Duplicates) => tr!("Duplicate Files").into(),
+            Some(Source::Folder(i)) => self.folders.get(*i).map(|f| f.name.clone()).unwrap_or_default(),
+            None => file
+                .and_then(|f| f.path.parent())
+                .and_then(|dir| self.folders.iter().find(|f| f.path == dir))
+                .map(|f| f.name.clone())
+                .unwrap_or_default(),
+        }
+    }
+
+    /// Does what the viewer asked for, about the photo `at` of `count`.
+    fn viewer_action(&mut self, ctx: &egui::Context, action: Option<ViewerAction>, at: FileRef, count: usize) {
         match action {
             Some(ViewerAction::Close) => {
-                self.set_full_screen(ui.ctx(), false);
+                self.set_full_screen(ctx, false);
                 self.view = View::Library;
             }
             Some(ViewerAction::Previous) => self.step(-1),
             Some(ViewerAction::Next) => self.step(1),
-            Some(ViewerAction::First) => self.step(-(listing.len() as isize)),
-            Some(ViewerAction::Last) => self.step(listing.len() as isize),
-            Some(ViewerAction::FullScreen(on)) => self.set_full_screen(ui.ctx(), on),
+            Some(ViewerAction::First) => self.step(-(count as isize)),
+            Some(ViewerAction::Last) => self.step(count as isize),
+            Some(ViewerAction::FullScreen(on)) => self.set_full_screen(ctx, on),
             Some(ViewerAction::ToggleStar) => self.edit_files(&[at], |meta| meta.star = !meta.star),
             Some(ViewerAction::Rotate(turns)) => {
                 self.edit_files(&[at], |meta| meta.rotate = (meta.rotate as i8 + turns).rem_euclid(4) as u8)
             }
             Some(ViewerAction::SetCaption(caption)) => self.edit_files(&[at], |meta| meta.caption = caption.clone()),
             Some(ViewerAction::SetFilters(filters)) => self.edit_files(&[at], |meta| meta.filters = filters.clone()),
-            Some(ViewerAction::Slideshow) => self.start_slideshow(ui.ctx()),
+            Some(ViewerAction::Slideshow) => self.start_slideshow(ctx),
             Some(ViewerAction::Delete) => self.delete_targets(),
             Some(ViewerAction::Status(message)) => self.toasts.warn(message),
             Some(ViewerAction::FileAdded(path)) => self.add_file(path),
+            Some(ViewerAction::ToggleInfo) => self.show_info = !self.show_info,
+            Some(ViewerAction::Export) => self.open_export(),
+            Some(ViewerAction::OpenInEditor) => self.open_in_editor(),
+            Some(ViewerAction::LocateOnDisk) => self.locate_on_disk(),
             None => {}
         }
     }
@@ -4587,7 +4644,11 @@ impl PiccoApp {
             return;
         }
         let p = crate::theme::palette(ui);
-        egui::Panel::top("top_bar").frame(crate::theme::top_bar_frame(&p)).show(ui, |ui| self.top_bar(ui));
+        if self.view == View::Photo {
+            self.photo_header(ui);
+        } else {
+            egui::Panel::top("top_bar").frame(crate::theme::top_bar_frame(&p)).show(ui, |ui| self.top_bar(ui));
+        }
         if ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Num4)) {
             self.start_slideshow(ui.ctx());
         }

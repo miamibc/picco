@@ -54,6 +54,11 @@ pub enum ViewerAction {
     Slideshow,
     /// Delete: to the trash (or out of the album), then on to the next photo.
     Delete,
+    /// Show or hide the Properties panel (Alt+Enter).
+    ToggleInfo,
+    Export,
+    OpenInEditor,
+    LocateOnDisk,
     /// A new file was created in the folder (a saved video frame).
     FileAdded(PathBuf),
     Status(String),
@@ -308,10 +313,6 @@ impl Viewer {
                     }
                 },
             );
-            egui::Panel::top("viewer_info")
-                .frame(crate::theme::stage_frame(&p))
-                .show_separator_line(false)
-                .show(ui, |ui| self.info_line(ui, file));
         }
         if file.kind == MediaKind::Video {
             // Videos get the player instead of the photo editor.
@@ -431,10 +432,6 @@ impl Viewer {
         // Wraps onto a second row where the window is too narrow for it all,
         // rather than running under the Properties panel.
         ui.horizontal_wrapped(|ui| {
-            let back = egui::Button::new((icons::atom(icons::ARROW_LEFT), tr!("Back to Library")));
-            if ui.add(back).on_hover_text("Esc").clicked() {
-                action = Some(ViewerAction::Close);
-            }
             // Greyed out for videos rather than hidden, so the bar does not jump.
             let photo = file.kind != MediaKind::Video;
             if ui
@@ -448,9 +445,6 @@ impl Viewer {
             if ui.add(egui::Button::new((icons::atom(icons::PLAY), tr!("Slideshow")))).on_hover_text("Ctrl+4").clicked()
             {
                 action = Some(ViewerAction::Slideshow);
-            }
-            if icons::button(ui, icons::FULL_SCREEN, tr!("Full screen (F or F11; Esc to leave)")).clicked() {
-                action = Some(ViewerAction::FullScreen(true));
             }
             ui.separator();
             if icons::button(ui, icons::CHEVRON_LEFT, tr!("Previous (Left arrow; Home for the first)")).clicked() {
@@ -523,10 +517,87 @@ impl Viewer {
         action
     }
 
-    /// Name, date taken, pixel size and file size, like the line above the
-    /// photo in Picasa.
-    fn info_line(&self, ui: &mut egui::Ui, file: &MediaFile) {
-        let mut parts = vec![file.name()];
+    /// The bar over the photo: back to the photos it is one of (`back`, a
+    /// folder's or album's name), the file's name and facts, then Properties
+    /// (`info_open` when shown), full screen and more; `delete` names what
+    /// Delete does here.
+    pub fn header(
+        &self,
+        ui: &mut egui::Ui,
+        file: &MediaFile,
+        back: &str,
+        info_open: bool,
+        delete: &str,
+    ) -> Option<ViewerAction> {
+        let p = crate::theme::palette(ui);
+        let mut action = None;
+        let square = egui::vec2(36.0, 36.0);
+        ui.horizontal(|ui| {
+            ui.set_min_height(40.0);
+            let button = egui::Button::new((icons::atom(icons::ARROW_LEFT), back)).frame_when_inactive(false);
+            let response = ui.add(button.min_size(egui::vec2(0.0, 36.0)));
+            let name = tr!("Back to Library");
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+            if response.on_hover_text(format!("{name} (Esc)")).clicked() {
+                action = Some(ViewerAction::Close);
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 2.0;
+                let more = egui::Button::new(icons::atom(icons::MORE)).frame_when_inactive(false).min_size(square);
+                let (response, _) = egui::containers::menu::MenuButton::from_button(more).ui(ui, |ui| {
+                    if ui.button(tr!("Export to Folder…")).on_hover_text("Ctrl+Shift+S").clicked() {
+                        action = Some(ViewerAction::Export);
+                    }
+                    if ui.button(tr!("Open in Editor")).on_hover_text("Ctrl+Shift+O").clicked() {
+                        action = Some(ViewerAction::OpenInEditor);
+                    }
+                    if ui.button(tr!("Locate on Disk")).on_hover_text("Ctrl+Enter").clicked() {
+                        action = Some(ViewerAction::LocateOnDisk);
+                    }
+                    ui.separator();
+                    if ui.button(delete).on_hover_text("Delete").clicked() {
+                        action = Some(ViewerAction::Delete);
+                    }
+                });
+                icons::named(response, tr!("More"));
+                let full =
+                    egui::Button::new(icons::atom(icons::FULL_SCREEN)).frame_when_inactive(false).min_size(square);
+                if icons::named(ui.add(full), tr!("Full screen (F or F11; Esc to leave)")).clicked() {
+                    action = Some(ViewerAction::FullScreen(true));
+                }
+                let info = egui::Button::selectable(info_open, icons::atom(icons::INFO)).min_size(square);
+                if icons::named(ui.add(info), tr!("Properties and tags (Alt+Enter)")).clicked() {
+                    action = Some(ViewerAction::ToggleInfo);
+                }
+                // The name and the facts, in the middle of what is left; one
+                // line for screen readers, as Picasa's line above the photo.
+                let facts = self.facts(file);
+                let width = ui.available_width();
+                let line = |text: String, font: egui::FontId, color: egui::Color32| {
+                    let mut job = egui::text::LayoutJob::simple_singleline(text, font, color);
+                    job.wrap = egui::text::TextWrapping::truncate_at_width(width);
+                    ui.fonts_mut(|f| f.layout_job(job))
+                };
+                let name = line(file.name(), crate::theme::weight(crate::theme::SEMIBOLD, 14.0), p.text);
+                let below = line(facts.join("  ·  "), egui::FontId::proportional(12.0), p.text_soft);
+                let height = name.size().y + 1.0 + below.size().y;
+                let (rect, response) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::hover());
+                let top = rect.center().y - height / 2.0;
+                ui.painter().galley(egui::pos2(rect.center().x - name.size().x / 2.0, top), name.clone(), p.text);
+                let at = egui::pos2(rect.center().x - below.size().x / 2.0, top + name.size().y + 1.0);
+                ui.painter().galley(at, below, p.text_soft);
+                let spoken = std::iter::once(file.name()).chain(facts).collect::<Vec<_>>().join("   ·   ");
+                response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &spoken));
+                response.on_hover_text(file.path.display().to_string());
+            });
+        });
+        action
+    }
+
+    /// Date taken, pixel size and file size, like the line above the photo
+    /// in Picasa.
+    fn facts(&self, file: &MediaFile) -> Vec<String> {
+        let mut parts = Vec::new();
         parts.push(match &file.taken {
             Some(taken) => crate::i18n::date_label(taken),
             None => tr!("file date {date}", date = crate::i18n::date_label(&file.sort_date())),
@@ -546,7 +617,7 @@ impl Viewer {
             });
         }
         parts.push(info::human_size(file.size));
-        ui.label(egui::RichText::new(parts.join("   ·   ")).weak()).on_hover_text(file.path.display().to_string());
+        parts
     }
 
     /// The photo's size in pixels as edited, and its original size when a crop
