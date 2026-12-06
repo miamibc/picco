@@ -1433,32 +1433,33 @@ fn edited_photos_are_marked() {
             .find(|v| v == name || v.starts_with(&format!("{name}\n")))
             .unwrap_or_default()
     };
-    assert_eq!(tooltip(&mut harness, "c.png"), "c.png\nEdited");
+    assert_eq!(tooltip(&mut harness, "c.png"), "c.png\n471 bytes\nEdited");
     screenshot(&mut harness, "badges");
-    assert_eq!(tooltip(&mut harness, "a.png"), "a.png");
+    assert_eq!(tooltip(&mut harness, "a.png"), "a.png\n471 bytes", "no marks to explain");
 }
 
 #[test]
-fn status_bar_tells_about_the_photo_and_the_selection() {
-    let fixture = Fixture::new("status-bar");
+fn messages_float_up_and_thumbnails_tell_name_date_and_size() {
+    let fixture = Fixture::new("toasts");
     let mut harness = harness(&fixture.dir);
     wait_until(&mut harness, "the folder scan", |app| app.folder_count() == 1);
-    assert_eq!(harness.state().status_details_text(), "");
+    // The tooltip of a thumbnail: its name, then the size.
     harness.hover_at(harness.get_by_label("b.png").rect().center());
-    harness.step();
-    let text = harness.state().status_details_text();
-    assert!(text.starts_with("b.png  ·  ") && text.ends_with(" bytes"), "{text}");
+    harness.run_steps(40);
+    harness.get_by_label("b.png\n471 bytes");
 
+    // What a command did floats up in the corner, and goes away by itself.
     harness.get_by_label("a.png").click();
     harness.step();
     harness.get_by_label("c.png").click_modifiers(Modifiers::COMMAND);
     harness.step();
-    harness.remove_cursor();
-    harness.step();
-    harness.step();
-    let text = harness.state().status_details_text();
-    assert!(text.starts_with("2 selected  ·  ") && text.ends_with(" bytes"), "{text}");
-    screenshot(&mut harness, "status-bar");
+    harness.get_by_label("Star").click();
+    harness.run_steps(2);
+    harness.get_by_label("Updated 2 photos");
+    screenshot(&mut harness, "toast");
+    // Four seconds, at 60 frames a second.
+    harness.run_steps(260);
+    assert!(harness.query_by_label("Updated 2 photos").is_none(), "gone after a few seconds");
 }
 
 #[test]

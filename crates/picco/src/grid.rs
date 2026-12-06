@@ -484,7 +484,10 @@ pub fn show(ui: &mut egui::Ui, view: GridView<'_>, thumbs: &mut ThumbCache) -> G
                 let name = file.name();
                 let selected = view.selection.contains(&at);
                 response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, &name));
-                let mut tip = file.name();
+                // Name, date and size, then the caption and what the marks mean.
+                let mut facts: Vec<String> = file.taken.as_deref().map(crate::i18n::date_label).into_iter().collect();
+                facts.push(crate::info::human_size(file.size));
+                let mut tip = format!("{}\n{}", file.name(), facts.join("  ·  "));
                 if let Some(caption) = &file.meta.caption {
                     tip = format!("{tip}\n{caption}");
                 }

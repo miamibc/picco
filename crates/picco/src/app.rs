@@ -142,6 +142,8 @@ pub struct PiccoApp {
     /// How wide the selection bar is with its words; narrower than that,
     /// it shows only icons.
     selection_bar_width: f32,
+    /// Where the selection bar was drawn this frame, if it was.
+    selection_bar_rect: Option<egui::Rect>,
     /// A slideshow of only these photos (the selection); empty for all of
     /// the listing.
     slideshow_only: Vec<FileRef>,
@@ -210,7 +212,12 @@ pub struct PiccoApp {
     /// The small logo in the top bar.
     mark: Option<egui::TextureHandle>,
     show_shortcuts: bool,
-    status: String,
+    /// Messages floating in the corner.
+    toasts: crate::toast::Toasts,
+    /// What the running folder scan is doing, shown with a spinner.
+    scan_note: String,
+    /// ffmpeg is missing and that was said once already.
+    told_no_ffmpeg: bool,
     /// Light, dark, or as the system says.
     theme: egui::ThemePreference,
     /// The colour of selections, sliders and links.
@@ -275,6 +282,7 @@ impl PiccoApp {
             copied_filters: None,
             tray_actions_width: 480.0,
             selection_bar_width: 0.0,
+            selection_bar_rect: None,
             slideshow_only: Vec::new(),
             album_files: RefCell::default(),
             albums_dirty: false,
@@ -318,7 +326,9 @@ impl PiccoApp {
             logo: None,
             mark: None,
             show_shortcuts: false,
-            status: String::new(),
+            toasts: Default::default(),
+            scan_note: String::new(),
+            told_no_ffmpeg: false,
             persist_settings,
             theme: egui::ThemePreference::System,
             accent: crate::theme::Accent::default(),
@@ -399,7 +409,7 @@ impl PiccoApp {
     /// Puts a folder shown only for this run into the library for good.
     fn keep_visiting(&mut self, ctx: &egui::Context, path: PathBuf) {
         self.visiting.retain(|v| v != &path);
-        self.status = tr!("Adding {folder}", folder = path.display());
+        self.toasts.say(tr!("Adding {folder}", folder = path.display()));
         self.watch_folder(ctx, path);
     }
 
@@ -423,7 +433,7 @@ impl PiccoApp {
             ctx.request_repaint();
         });
         self.scan = Some(rx);
-        self.status = tr!("Looking for photos… (they're usually hiding in Downloads)").into();
+        self.scan_note = tr!("Looking for photos… (they're usually hiding in Downloads)").into();
     }
 
     /// What Picco remembers between runs.
@@ -607,7 +617,7 @@ impl PiccoApp {
             return;
         }
         if let Err(e) = config::save_settings(&settings) {
-            self.status = tr!("Could not save the settings: {e}", e = e);
+            self.toasts.warn(tr!("Could not save the settings: {e}", e = e));
         }
         self.saved_settings = settings;
         self.settings_changed = None;
@@ -616,8 +626,10 @@ impl PiccoApp {
     fn poll_scan(&mut self) {
         let Some(rx) = &self.scan else { return };
         let Ok(folders) = rx.try_recv() else { return };
-        let total: usize = folders.iter().map(|f| f.files.len()).sum();
-        self.status = format!("{}, {}", plural(folders.len(), "folder"), plural(total, "file"));
+        let videos = folders.iter().flat_map(|f| &f.files).any(|f| f.kind == picco_core::media::MediaKind::Video);
+        if videos && video::ffmpeg().is_none() && !std::mem::replace(&mut self.told_no_ffmpeg, true) {
+            self.toasts.warn(tr!("ffmpeg not found: videos will stay mysterious"));
+        }
         let previous = match self.source {
             Some(Source::Folder(i)) => self.folders.get(i).map(|f| f.path.clone()),
             // On the first scan, the folder open when Picco was last closed.
@@ -671,7 +683,7 @@ impl PiccoApp {
                 && let Err(e) = config::save_watched_folders(&self.rules.watched)
                     .and_then(|()| config::save_excluded_folders(&self.rules.excluded))
             {
-                self.status = tr!("Could not save the folder list: {e}", e = e);
+                self.toasts.warn(tr!("Could not save the folder list: {e}", e = e));
             }
         }
         self.rescan(ctx);
@@ -1038,7 +1050,7 @@ impl PiccoApp {
         if self.persist_settings
             && let Err(e) = album_file::save(&album)
         {
-            self.status = tr!("Could not save the album: {e}", e = e);
+            self.toasts.warn(tr!("Could not save the album: {e}", e = e));
         }
         self.album_files.borrow_mut().insert(album.token.clone(), album);
     }
@@ -1282,20 +1294,19 @@ impl PiccoApp {
                             self.thumbs.invalidate(&file.path);
                         }
                     }
-                    self.status = tr!("Saved to {path}", path = folder.ini_path.display());
                 }
                 Err(e) => {
                     // Keep the screen honest: undo changes that did not reach the disk.
                     for (i, old) in before {
                         folder.files[i].meta = old;
                     }
-                    self.status = tr!("Could not write {path}: {e}", path = folder.ini_path.display(), e = e);
+                    self.toasts.warn(tr!("Could not write {path}: {e}", path = folder.ini_path.display(), e = e));
                     return;
                 }
             }
         }
         if saved > 1 {
-            self.status = tr!("Updated {photos}", photos = plural(saved, "photo"));
+            self.toasts.say(tr!("Updated {photos}", photos = plural(saved, "photo")));
         }
     }
 
@@ -1323,10 +1334,10 @@ impl PiccoApp {
         if paths.is_empty() {
             return;
         }
-        self.status = match self.put_on_clipboard(&paths) {
-            Ok(()) => tr!("Copied {files} to the clipboard", files = plural(paths.len(), "file")),
-            Err(e) => tr!("Could not copy to the clipboard: {e}", e = e),
-        };
+        match self.put_on_clipboard(&paths) {
+            Ok(()) => self.toasts.say(tr!("Copied {files} to the clipboard", files = plural(paths.len(), "file"))),
+            Err(e) => self.toasts.warn(tr!("Could not copy to the clipboard: {e}", e = e)),
+        }
     }
 
     #[cfg(not(test))]
@@ -1347,7 +1358,7 @@ impl PiccoApp {
 
     fn copy_effects(&mut self) {
         if let Some(filters) = self.current.and_then(|at| self.file(at)).map(|f| f.meta.filters.clone()) {
-            self.status = tr!("Copied {effects}", effects = plural(filters.0.len(), "effect"));
+            self.toasts.say(tr!("Copied {effects}", effects = plural(filters.0.len(), "effect")));
             self.copied_filters = Some(filters);
         }
     }
@@ -1383,10 +1394,10 @@ impl PiccoApp {
                 .find_map(|(fi, f)| f.files.iter().position(|m| &m.path == path).map(|i| (fi, i)))
         };
         self.duplicates = groups.iter().flatten().filter_map(find).collect();
-        self.status = match groups.len() {
+        self.toasts.say(match groups.len() {
             0 => tr!("No duplicates. Every photo is one of a kind.").into(),
             n => tr!("{groups} of identical files", groups = plural(n, "group")),
-        };
+        });
     }
 
     /// Opens the system folder dialog on a helper thread so the window stays live.
@@ -1456,18 +1467,18 @@ impl PiccoApp {
                 self.collage = None;
                 self.view = View::Library;
             }
-            Some(CollageAction::Status(message)) => self.status = message,
+            Some(CollageAction::Status(message)) => self.toasts.warn(message),
             Some(CollageAction::Saved { path, wallpaper }) => {
                 self.add_file(path.clone());
                 self.add_to_collages_album(&path);
-                self.status = tr!("Collage saved to {path}", path = path.display());
+                self.toasts.say(tr!("Collage saved to {path}", path = path.display()));
                 if wallpaper {
                     match picco_core::fileops::set_wallpaper(&path) {
-                        Ok(()) => {
-                            self.status =
-                                tr!("Collage saved to {path} and set as the desktop background", path = path.display())
-                        }
-                        Err(e) => self.status = tr!("Saved, but could not set the wallpaper: {e}", e = e),
+                        Ok(()) => self.toasts.say(tr!(
+                            "Collage saved to {path} and set as the desktop background",
+                            path = path.display()
+                        )),
+                        Err(e) => self.toasts.warn(tr!("Saved, but could not set the wallpaper: {e}", e = e)),
                     }
                 }
             }
@@ -1534,7 +1545,7 @@ impl PiccoApp {
         });
         self.movie_job = Some(rx);
         self.movie_frames = (0, files_count);
-        self.status = tr!("Making a movie… popcorn recommended.").into();
+        self.toasts.say(tr!("Making a movie… popcorn recommended."));
     }
 
     fn poll_movie(&mut self) {
@@ -1544,7 +1555,6 @@ impl PiccoApp {
             match progress {
                 MovieProgress::Frames(done, total) => {
                     self.movie_frames = (done, total);
-                    self.status = tr!("Preparing photo {done} of {total}…", done = done, total = total);
                 }
                 MovieProgress::Finished(result) => finished = Some(result),
             }
@@ -1553,10 +1563,10 @@ impl PiccoApp {
             self.movie_job = None;
             match result {
                 Ok(path) => {
-                    self.status = tr!("Movie saved to {path}", path = path.display());
+                    self.toasts.say(tr!("Movie saved to {path}", path = path.display()));
                     self.add_file(path);
                 }
-                Err(e) => self.status = tr!("Could not make the movie: {e}", e = e),
+                Err(e) => self.toasts.warn(tr!("Could not make the movie: {e}", e = e)),
             }
         }
     }
@@ -1594,7 +1604,7 @@ impl PiccoApp {
             if folder.rename_album(token, name)
                 && let Err(e) = folder.ini.save(&folder.ini_path)
             {
-                self.status = tr!("Could not write {path}: {e}", path = folder.ini_path.display(), e = e);
+                self.toasts.warn(tr!("Could not write {path}: {e}", path = folder.ini_path.display(), e = e));
                 return;
             }
         }
@@ -1605,7 +1615,7 @@ impl PiccoApp {
             self.store_album_file(album);
         }
         self.albums_dirty = true;
-        self.status = tr!("Renamed the album to \"{name}\"", name = name);
+        self.toasts.say(tr!("Renamed the album to \"{name}\"", name = name));
     }
 
     /// Deletes the album: its declarations, its photos' membership and its
@@ -1615,21 +1625,21 @@ impl PiccoApp {
         for folder in &mut self.folders {
             let (left, changed) = folder.forget_album(token);
             if changed && let Err(e) = folder.save_metas(&left) {
-                self.status = tr!("Could not write {path}: {e}", path = folder.ini_path.display(), e = e);
+                self.toasts.warn(tr!("Could not write {path}: {e}", path = folder.ini_path.display(), e = e));
                 return;
             }
         }
         if self.persist_settings
             && let Err(e) = album_file::remove(token)
         {
-            self.status = tr!("Could not delete the album file: {e}", e = e);
+            self.toasts.warn(tr!("Could not delete the album file: {e}", e = e));
             return;
         }
         self.album_files.borrow_mut().remove(token);
         if self.source == Some(Source::Album(token.to_owned())) {
             self.source = (!self.folders.is_empty()).then_some(Source::Folder(0));
         }
-        self.status = tr!("Deleted the album \"{name}\"", name = name);
+        self.toasts.say(tr!("Deleted the album \"{name}\"", name = name));
     }
 
     /// Delete: in an album the targets leave the album and the files stay;
@@ -1650,11 +1660,11 @@ impl PiccoApp {
         self.selection.clear();
         self.show_after_delete(next);
         let name = self.album_name(&token).unwrap_or_default();
-        self.status = tr!(
+        self.toasts.say(tr!(
             "Took {photos} out of \"{name}\"; the files stay",
             photos = plural(targets.len(), "photo"),
             name = name
-        );
+        ));
     }
 
     /// Puts the targets into an album, declaring it in each affected folder.
@@ -1670,7 +1680,7 @@ impl PiccoApp {
                 meta.albums.push(token.to_owned());
             }
         });
-        self.status = tr!("Added {photos} to \"{name}\"", photos = plural(targets.len(), "photo"), name = name);
+        self.toasts.say(tr!("Added {photos} to \"{name}\"", photos = plural(targets.len(), "photo"), name = name));
     }
 
     /// Folders (or files, by their folder) dropped from the file manager join
@@ -1694,10 +1704,10 @@ impl PiccoApp {
         if added > 0 {
             self.set_rules(ctx, rules);
         }
-        self.status = match added {
+        self.toasts.say(match added {
             0 => tr!("Those are already in Picco.").to_owned(),
             n => tr!("Added {folders} to Picco", folders = plural(n, "folder")),
-        };
+        });
     }
 
     /// While dragging: a note at the pointer, and a hint when files from the
@@ -1763,7 +1773,8 @@ impl PiccoApp {
         }
         let name = self.folders.get(dest).map(|f| f.name.clone()).unwrap_or_default();
         self.rescan(ctx);
-        self.status = match failed.first() {
+        let say = if failed.is_empty() { crate::toast::Toasts::say } else { crate::toast::Toasts::warn };
+        let text = match failed.first() {
             None => tr!("Moved {files} to \"{name}\"", files = plural(moved, "file"), name = name),
             Some(first) => {
                 tr!(
@@ -1774,6 +1785,7 @@ impl PiccoApp {
                 )
             }
         };
+        say(&mut self.toasts, text);
     }
 
     /// Full-screen photo viewing: the window fills the screen and only the
@@ -1834,7 +1846,7 @@ impl PiccoApp {
         if folder.files.iter().any(|f| f.path == path) {
             return;
         }
-        self.status = tr!("Saved {path}", path = path.display());
+        self.toasts.say(tr!("Saved {path}", path = path.display()));
         folder.files.push(MediaFile::new(path, kind));
         folder.files.sort_by(|a, b| library::natural_cmp(&a.name(), &b.name()));
         // Indices in this folder moved; keep pointing at the same photo.
@@ -2229,29 +2241,29 @@ impl PiccoApp {
         let Some(rx) = &self.export_job else { return };
         while let Ok(progress) = rx.try_recv() {
             match progress {
-                ExportProgress::Failed(message) => self.status = message,
+                ExportProgress::Failed(message) => self.toasts.warn(message),
                 ExportProgress::Done { done, total, failed, dir } => {
+                    // The progress window counts; the end gets a message.
                     self.export_count = (done, total);
-                    self.status = if done < total {
-                        tr!("Exporting {done} of {total}…", done = done, total = total)
-                    } else if failed == 0 {
-                        tr!(
+                    if done < total {
+                        continue;
+                    }
+                    if failed == 0 {
+                        self.toasts.say(tr!(
                             "Exported {pictures} to {folder}",
                             pictures = plural(total, "picture"),
                             folder = dir.display()
-                        )
+                        ));
                     } else {
-                        tr!(
+                        self.toasts.warn(tr!(
                             "Exported {done} of {total}; {failed} failed",
                             done = total - failed,
                             total = total,
                             failed = failed
-                        )
-                    };
-                    if done == total {
-                        self.export_job = None;
-                        return;
+                        ));
                     }
+                    self.export_job = None;
+                    return;
                 }
             }
         }
@@ -2271,7 +2283,8 @@ impl PiccoApp {
                     self.thumbs.invalidate(&path);
                 }
                 Err(e) => {
-                    self.status = crate::i18n::fill(crate::i18n::tr(failed), &[("path", &path.display()), ("e", &e)]);
+                    self.toasts
+                        .warn(crate::i18n::fill(crate::i18n::tr(failed), &[("path", &path.display()), ("e", &e)]));
                     return done;
                 }
             }
@@ -2282,10 +2295,10 @@ impl PiccoApp {
     fn save_targets(&mut self) {
         let done = self.for_each_target(tr_mark!("Could not save {path}: {e}"), export::save_in_place);
         if done > 0 {
-            self.status = format!(
+            self.toasts.say(format!(
                 "Saved {}. Originals are in .picasaoriginals; Revert brings them back.",
                 plural(done, "picture")
-            );
+            ));
         }
     }
 
@@ -2295,7 +2308,7 @@ impl PiccoApp {
             let Some(file) = self.file(at) else { continue };
             match export::save_copy(file) {
                 Ok(path) => added.push(path),
-                Err(e) => self.status = tr!("Could not save a copy of {file}: {e}", file = file.name(), e = e),
+                Err(e) => self.toasts.warn(tr!("Could not save a copy of {file}: {e}", file = file.name(), e = e)),
             }
         }
         for path in added {
@@ -2308,7 +2321,7 @@ impl PiccoApp {
             if export::has_backup(folder, i) { export::revert(folder, i) } else { Ok(()) }
         });
         if done > 0 {
-            self.status = tr!("Reverted. The edits are back in the edit stack, where Undo can reach them.").into();
+            self.toasts.say(tr!("Reverted. The edits are back in the edit stack, where Undo can reach them."));
         }
     }
 
@@ -2324,7 +2337,7 @@ impl PiccoApp {
         if let Some(file) = self.current.and_then(|at| self.file(at))
             && let Err(e) = fileops::reveal(&file.path)
         {
-            self.status = tr!("Could not open the file manager: {e}", e = e);
+            self.toasts.warn(tr!("Could not open the file manager: {e}", e = e));
         }
     }
 
@@ -2332,7 +2345,7 @@ impl PiccoApp {
         if let Some(file) = self.current.and_then(|at| self.file(at))
             && let Err(e) = fileops::open_external(&file.path)
         {
-            self.status = tr!("Could not open {file}: {e}", file = file.name(), e = e);
+            self.toasts.warn(tr!("Could not open {file}: {e}", file = file.name(), e = e));
         }
     }
 
@@ -2380,7 +2393,7 @@ impl PiccoApp {
                     self.albums_dirty = true;
                 }
                 Err(e) => {
-                    self.status = tr!("Could not move to the trash: {e}", e = e);
+                    self.toasts.warn(tr!("Could not move to the trash: {e}", e = e));
                     break;
                 }
             }
@@ -2389,7 +2402,7 @@ impl PiccoApp {
         self.current = None;
         self.show_after_delete(next);
         if moved > 0 {
-            self.status = tr!("Moved {files} to the trash. It's not gone gone.", files = plural(moved, "file"));
+            self.toasts.say(tr!("Moved {files} to the trash. It's not gone gone.", files = plural(moved, "file")));
         }
     }
 
@@ -2459,7 +2472,7 @@ impl PiccoApp {
         if ui.button(tr!("Locate on Disk")).clicked()
             && let Err(e) = fileops::open_external(&path)
         {
-            self.status = tr!("Could not open the file manager: {e}", e = e);
+            self.toasts.warn(tr!("Could not open the file manager: {e}", e = e));
         }
         if ui.button(tr!("Copy Full Path")).clicked() {
             ui.ctx().copy_text(path.display().to_string());
@@ -2477,7 +2490,7 @@ impl PiccoApp {
             rules.set_in_library(&path, false);
             let name = Folder::file_name(&path);
             self.set_rules(ui.ctx(), rules);
-            self.status = tr!("Left out {name}. File > Add Folder to Picco brings it back.", name = name);
+            self.toasts.say(tr!("Left out {name}. File > Add Folder to Picco brings it back.", name = name));
         }
     }
 
@@ -3064,7 +3077,7 @@ impl PiccoApp {
             self.hovered = output.hovered;
             self.grid_nav = output.nav;
             if let Some(folder) = output.add_folder {
-                self.status = tr!("Adding {folder}", folder = folder.display());
+                self.toasts.say(tr!("Adding {folder}", folder = folder.display()));
                 self.watch_folder(ui.ctx(), folder);
             }
             // Scrolling by hand moves the highlight in the list along. A scroll the
@@ -3134,6 +3147,7 @@ impl PiccoApp {
     /// What can be done with the selected photos, floating over the bottom
     /// of the grid `over`.
     fn selection_bar(&mut self, ui: &egui::Ui, over: egui::Rect) {
+        self.selection_bar_rect = None;
         if self.selection.is_empty() || self.folders.is_empty() {
             return;
         }
@@ -3160,6 +3174,7 @@ impl PiccoApp {
         if !compact {
             self.selection_bar_width = bar.response.rect.width();
         }
+        self.selection_bar_rect = Some(bar.response.rect);
     }
 
     fn selection_bar_buttons(&mut self, ui: &mut egui::Ui, compact: bool) {
@@ -3542,54 +3557,9 @@ impl PiccoApp {
             Some(ViewerAction::SetFilters(filters)) => self.edit_files(&[at], |meta| meta.filters = filters.clone()),
             Some(ViewerAction::Slideshow) => self.start_slideshow(ui.ctx()),
             Some(ViewerAction::Delete) => self.delete_targets(),
-            Some(ViewerAction::Status(message)) => self.status = message,
+            Some(ViewerAction::Status(message)) => self.toasts.warn(message),
             Some(ViewerAction::FileAdded(path)) => self.add_file(path),
             None => {}
-        }
-    }
-
-    fn status_bar(&self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
-            if self.scan.is_some() {
-                ui.spinner();
-                let found = self.scan_found.load(std::sync::atomic::Ordering::Relaxed);
-                ui.label(tr!("{status}  ({n} found so far)", status = self.status, n = found));
-                // The count changes on its own; keep it fresh.
-                ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
-            } else {
-                ui.label(&self.status);
-            }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if video::ffmpeg().is_none() {
-                    ui.label(egui::RichText::new(tr!("ffmpeg not found: videos will stay mysterious")).weak());
-                    ui.separator();
-                }
-                if self.view == View::Library {
-                    ui.label(egui::RichText::new(self.status_details()).weak());
-                }
-            });
-        });
-    }
-
-    /// The photo under the pointer, else the selection: name, date and size.
-    fn status_details(&self) -> String {
-        let describe = |file: &MediaFile| {
-            let date = file.taken.as_deref().map(crate::i18n::date_label);
-            let mut parts = vec![file.name()];
-            parts.extend(date);
-            parts.push(crate::info::human_size(file.size));
-            parts.join("  ·  ")
-        };
-        if let Some(file) = self.hovered.and_then(|at| self.file(at)) {
-            return describe(file);
-        }
-        match self.selection.len() {
-            0 => String::new(),
-            1 => self.selection.first().and_then(|&at| self.file(at)).map(describe).unwrap_or_default(),
-            n => {
-                let bytes: u64 = self.selection.iter().filter_map(|&at| self.file(at)).map(|f| f.size).sum();
-                format!("{}  ·  {}", tr!("{n} selected", n = n), crate::info::human_size(bytes))
-            }
         }
     }
 
@@ -3662,10 +3632,10 @@ impl PiccoApp {
             if submit {
                 match self.folders.get_mut(at.0).map(|f| fileops::rename(f, at.1, &name)) {
                     Some(Ok(())) => {
-                        self.status = tr!("Renamed to {name}", name = name);
+                        self.toasts.say(tr!("Renamed to {name}", name = name));
                         self.albums_dirty = true;
                     }
-                    Some(Err(e)) => self.status = tr!("Could not rename: {e}", e = e),
+                    Some(Err(e)) => self.toasts.warn(tr!("Could not rename: {e}", e = e)),
                     None => {}
                 }
             } else if open && !ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
@@ -3888,7 +3858,7 @@ impl PiccoApp {
                         tr_mark!("Noted. Picco won't forget."),
                         tr_mark!("Roger that! Picco remembered."),
                     ];
-                    self.status = crate::i18n::tr(SAID[self.settings_saved % SAID.len()]).into();
+                    self.toasts.say(crate::i18n::tr(SAID[self.settings_saved % SAID.len()]));
                     self.settings_saved += 1;
                 }
                 ui.separator();
@@ -3900,7 +3870,7 @@ impl PiccoApp {
                     && ui.button(tr!("Clear Thumbnail Cache")).clicked()
                 {
                     let _ = std::fs::remove_dir_all(dir);
-                    self.status = tr!("Thumbnail cache cleared; thumbnails will be redrawn as needed.").into();
+                    self.toasts.say(tr!("Thumbnail cache cleared; thumbnails will be redrawn as needed."));
                 }
                 ui.separator();
                 ui.heading(tr!("Video tools"));
@@ -4278,10 +4248,6 @@ impl PiccoApp {
         }
     }
 
-    pub fn status_details_text(&self) -> String {
-        self.status_details()
-    }
-
     pub fn settings_for_test(&self, ctx: &egui::Context) -> config::Settings {
         self.settings(ctx)
     }
@@ -4454,7 +4420,7 @@ impl PiccoApp {
     }
 
     pub fn status_text(&self) -> &str {
-        &self.status
+        self.toasts.last()
     }
 
     pub fn watched_count(&self) -> usize {
@@ -4607,33 +4573,10 @@ fn plural(count: usize, noun: &str) -> String {
     }
 }
 
-impl eframe::App for PiccoApp {
-    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        self.poll_scan();
-        self.poll_export();
-        self.poll_duplicates();
-        self.poll_folder_picker(ctx);
-        self.poll_movie();
-        self.thumbs.poll(ctx);
-        self.take_dropped_files(ctx);
-        self.poll_system_theme(ctx);
-        self.save_settings_when_settled(ctx);
-        if std::mem::take(&mut self.albums_dirty) {
-            self.sync_album_files();
-        }
-        if self.view != View::Photo {
-            self.viewer.stop_video();
-        }
-    }
-
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        if let View::Slideshow(back) = self.view {
-            egui::CentralPanel::no_frame().show(ui, |ui| self.slideshow(ui, back));
-            return;
-        }
+impl PiccoApp {
+    /// The library, the viewer or the collage, with what goes around them.
+    fn screen(&mut self, ui: &mut egui::Ui) {
         if self.view == View::Collage {
-            let p = crate::theme::palette(ui);
-            egui::Panel::bottom("status").frame(crate::theme::panel_frame(&p)).show(ui, |ui| self.status_bar(ui));
             self.collage(ui);
             return;
         }
@@ -4645,7 +4588,6 @@ impl eframe::App for PiccoApp {
         }
         let p = crate::theme::palette(ui);
         egui::Panel::top("top_bar").frame(crate::theme::top_bar_frame(&p)).show(ui, |ui| self.top_bar(ui));
-        egui::Panel::bottom("status").frame(crate::theme::panel_frame(&p)).show(ui, |ui| self.status_bar(ui));
         if ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Num4)) {
             self.start_slideshow(ui.ctx());
         }
@@ -4674,5 +4616,41 @@ impl eframe::App for PiccoApp {
         }
         self.dialogs(&ui.ctx().clone());
         self.drag_feedback(ui.ctx());
+    }
+}
+
+impl eframe::App for PiccoApp {
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.poll_scan();
+        self.poll_export();
+        self.poll_duplicates();
+        self.poll_folder_picker(ctx);
+        self.poll_movie();
+        self.thumbs.poll(ctx);
+        self.take_dropped_files(ctx);
+        self.poll_system_theme(ctx);
+        self.save_settings_when_settled(ctx);
+        if std::mem::take(&mut self.albums_dirty) {
+            self.sync_album_files();
+        }
+        if self.view != View::Photo {
+            self.viewer.stop_video();
+        }
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        if let View::Slideshow(back) = self.view {
+            egui::CentralPanel::no_frame().show(ui, |ui| self.slideshow(ui, back));
+            return;
+        }
+        self.selection_bar_rect = None;
+        self.screen(ui);
+        // The scan's spinner, with how many files it found so far.
+        let busy = self.scan.is_some().then(|| {
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
+            let found = self.scan_found.load(std::sync::atomic::Ordering::Relaxed);
+            tr!("{status}  ({n} found so far)", status = self.scan_note, n = found)
+        });
+        self.toasts.show(ui.ctx(), ui.ctx().content_rect(), self.selection_bar_rect, busy.as_deref());
     }
 }

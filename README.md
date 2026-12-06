@@ -240,10 +240,10 @@ tests), `make testdata` (a test library in `testdata/library`, see
   **Esc**, **F** or **F11** leaves.
 - **Search** (the field at the top, **Ctrl+F**) looks through the whole
   library: file and folder names, captions, keywords.
-- The status bar at the bottom right: name, date taken and size of the photo
-  under the cursor (or the selected one), and for several photos — how many
-  are selected and how much they weigh. While Picco looks for photos, it also
-  shows how many have been found so far.
+- What a command did (and what went wrong) floats up in the bottom right
+  corner for a few seconds; errors stay longer. While Picco looks for photos,
+  a note with a spinner there shows how many have been found so far. The
+  tooltip of a thumbnail tells its name, date taken and size.
 - Marks on a thumbnail: a star bottom left for a starred photo, the length of
   a video bottom right, and top right the pencil — the photo has edits — and
   the pin — it is known where it was taken (the tooltip says the same). On

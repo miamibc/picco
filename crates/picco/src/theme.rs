@@ -188,6 +188,11 @@ pub fn palette(ui: &egui::Ui) -> Palette {
     Palette::new(ui.visuals().dark_mode, accent())
 }
 
+/// The palette of the whole window, where there is no `Ui` yet.
+pub fn palette_of(ctx: &egui::Context) -> Palette {
+    Palette::new(ctx.global_style().visuals.dark_mode, accent())
+}
+
 /// The weights of Inter built in besides the regular one, as font families.
 pub const MEDIUM: &str = "medium";
 pub const SEMIBOLD: &str = "semibold";

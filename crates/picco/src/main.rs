@@ -19,6 +19,7 @@ mod system_theme;
 mod tests;
 mod theme;
 mod thumbs;
+mod toast;
 mod tools;
 mod viewer;
 
