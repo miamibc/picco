@@ -375,6 +375,7 @@ The full list is also in the program itself: **Help → Keyboard Shortcuts**
 | Library | Ctrl+N | new album from the selection |
 | Everywhere | Alt+Enter / Ctrl+K | properties and tags / add a tag |
 | Everywhere | Ctrl+4 | slideshow |
+| Everywhere | Delete | to the trash (out of the album when one is open) |
 | Photo | ← → , Home / End, Esc, S | previous and next, first / last, back, star |
 | Photo | wheel, Ctrl+wheel | previous and next, zoom |
 | Photo | Ctrl+Z / Ctrl+Y | undo / redo an edit |

@@ -2928,6 +2928,7 @@ dependencies = [
  "image",
  "miniz_oxide 0.8.9",
  "rayon",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

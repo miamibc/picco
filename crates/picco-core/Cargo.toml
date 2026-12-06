@@ -13,3 +13,8 @@ image = "0.25.10"
 # Unpacks the place names (data/places.bin); already built for PNG.
 miniz_oxide = "0.8"
 rayon = "1.12"
+
+# Sends files to the Recycle Bin; already built for the window and the
+# clipboard, so no new crates.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_UI_Shell"] }

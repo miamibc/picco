@@ -1556,8 +1556,10 @@ impl PiccoApp {
             }
             return;
         };
+        let next = self.photo_after(&targets);
         self.edit_files(&targets, |meta| meta.albums.retain(|t| t != &token));
         self.selection.clear();
+        self.show_after_delete(next);
         let name = self.album_name(&token).unwrap_or_default();
         self.status = tr!(
             "Took {photos} out of \"{name}\"; the files stay",
@@ -2109,7 +2111,38 @@ impl PiccoApp {
         }
     }
 
+    /// In the viewer, the photo to show once `gone` leave: the next one, else
+    /// the one before. By path, as deleting moves the indices along.
+    fn photo_after(&mut self, gone: &[FileRef]) -> Option<PathBuf> {
+        if self.view != View::Photo {
+            return None;
+        }
+        let listing = self.stepping_listing();
+        let at = listing.iter().position(|&r| Some(r) == self.current)?;
+        let next = listing[at..].iter().chain(listing[..at].iter().rev()).find(|r| !gone.contains(r))?;
+        self.file(*next).map(|f| f.path.clone())
+    }
+
+    /// After a delete the viewer goes on to `next` ([`Self::photo_after`]);
+    /// with none, it finds no photo and goes back to the library.
+    fn show_after_delete(&mut self, next: Option<PathBuf>) {
+        if self.view != View::Photo {
+            return;
+        }
+        let at = next.and_then(|path| {
+            self.folders
+                .iter()
+                .enumerate()
+                .find_map(|(fi, folder)| folder.files.iter().position(|f| f.path == path).map(|i| (fi, i)))
+        });
+        self.current = at;
+        self.selection = at.into_iter().collect();
+    }
+
     fn trash(&mut self, files: Vec<FileRef>) {
+        let next = self.photo_after(&files);
+        // A playing video keeps its file open, and Windows will not move an open file.
+        self.viewer.stop_video();
         // Highest indices first, so earlier ones stay valid.
         let mut files = files;
         files.sort_unstable_by(|a, b| b.cmp(a));
@@ -2129,9 +2162,7 @@ impl PiccoApp {
         }
         self.selection.clear();
         self.current = None;
-        if self.view == View::Photo {
-            self.view = View::Library;
-        }
+        self.show_after_delete(next);
         if moved > 0 {
             self.status = tr!("Moved {files} to the trash. It's not gone gone.", files = plural(moved, "file"));
         }
@@ -3101,6 +3132,7 @@ impl PiccoApp {
             Some(ViewerAction::SetCaption(caption)) => self.edit_files(&[at], |meta| meta.caption = caption.clone()),
             Some(ViewerAction::SetFilters(filters)) => self.edit_files(&[at], |meta| meta.filters = filters.clone()),
             Some(ViewerAction::Slideshow) => self.start_slideshow(ui.ctx()),
+            Some(ViewerAction::Delete) => self.delete_targets(),
             Some(ViewerAction::Status(message)) => self.status = message,
             Some(ViewerAction::FileAdded(path)) => self.add_file(path),
             None => {}
@@ -4112,7 +4144,6 @@ const SHORTCUTS: &[(&str, &[(&str, &str)])] = &[
             ("S", tr_mark!("Star or unstar")),
             ("Ctrl+N", tr_mark!("New album from the selection")),
             ("F2", tr_mark!("Rename")),
-            ("Delete", tr_mark!("Move to the trash")),
             ("Ctrl+Enter", tr_mark!("Locate on disk")),
             ("Ctrl+Shift+O", tr_mark!("Open in another program")),
             ("Ctrl+Shift+S", tr_mark!("Export to a folder")),
@@ -4138,6 +4169,7 @@ const SHORTCUTS: &[(&str, &[(&str, &str)])] = &[
             ("Ctrl+R / Ctrl+Shift+R", tr_mark!("Rotate clockwise / counterclockwise")),
             ("Ctrl+Shift+E / Ctrl+Shift+B", tr_mark!("I'm Feeling Lucky / black and white")),
             ("Ctrl+C", tr_mark!("Copy the files, to paste into a chat or a folder")),
+            ("Delete", tr_mark!("Move to the trash")),
             ("Alt+Enter / Ctrl+K", tr_mark!("Properties and tags / add a tag")),
             ("Ctrl+4", tr_mark!("Slideshow (arrows, Space, -/+ and Esc in it)")),
             ("F1", tr_mark!("This list")),
@@ -4190,6 +4222,8 @@ impl eframe::App for PiccoApp {
         }
         if self.view == View::Photo && self.viewer.is_full_screen() {
             self.photo(ui);
+            // The question before Delete moves a photo to the trash.
+            self.dialogs(&ui.ctx().clone());
             return;
         }
         egui::Panel::top("menu").show(ui, |ui| self.menu_bar(ui));

@@ -51,6 +51,8 @@ pub enum ViewerAction {
     SetCaption(Option<String>),
     SetFilters(FilterStack),
     Slideshow,
+    /// Delete: to the trash (or out of the album), then on to the next photo.
+    Delete,
     /// A new file was created in the folder (a saved video frame).
     FileAdded(PathBuf),
     Status(String),
@@ -405,6 +407,8 @@ impl Viewer {
                 Some(ViewerAction::Next)
             } else if i.key_pressed(egui::Key::S) && i.modifiers.is_none() {
                 Some(ViewerAction::ToggleStar)
+            } else if i.key_pressed(egui::Key::Delete) && i.modifiers.is_none() {
+                Some(ViewerAction::Delete)
             } else if i.key_pressed(egui::Key::R) && i.modifiers.command {
                 Some(ViewerAction::Rotate(if i.modifiers.shift { -1 } else { 1 }))
             } else {

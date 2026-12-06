@@ -180,6 +180,49 @@ fn trash_question_can_be_turned_off() {
 }
 
 #[test]
+fn delete_works_in_the_viewer_too() {
+    let fixture = Fixture::new("viewer-delete");
+    let mut harness = harness(&fixture.dir);
+    wait_until(&mut harness, "the folder scan", |app| app.folder_count() == 1);
+
+    // Delete asks first; Keep leaves the photo on screen.
+    harness.get_by_label("b.png").click();
+    harness.step();
+    harness.key_press(Key::Enter);
+    wait_until(&mut harness, "the photo to load", |app| app.is_viewing() && app.viewer_loaded());
+    harness.key_press(Key::Delete);
+    harness.run_steps(3);
+    harness.get_by_label("Keep").click();
+    harness.run_steps(2);
+    assert!(fixture.dir.join("b.png").is_file());
+    assert!(harness.state().is_viewing());
+    harness.key_press(Key::Escape);
+    harness.run_steps(2);
+
+    // In an album, Delete takes the photo out of it and shows the next one.
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    harness.step();
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::N);
+    harness.run_steps(2);
+    harness.event(egui::Event::Text("Trip".into()));
+    harness.step();
+    harness.key_press(Key::Enter);
+    harness.step();
+    harness.state_mut().open_album("Trip");
+    harness.step();
+    harness.get_by_label("b.png").click();
+    harness.step();
+    harness.key_press(Key::Enter);
+    wait_until(&mut harness, "the photo to load", |app| app.is_viewing() && app.viewer_loaded());
+    harness.key_press(Key::Delete);
+    harness.run_steps(2);
+    assert!(harness.state().is_viewing());
+    assert_eq!(harness.state().selected_names(), ["c.png"]);
+    assert_eq!(harness.state().album_names(), ["Trip (2)"]);
+    assert!(fixture.dir.join("b.png").is_file());
+}
+
+#[test]
 fn star_rotate_and_caption_are_saved_to_ini() {
     let fixture = Fixture::new("viewer");
     let mut harness = harness(&fixture.dir);
