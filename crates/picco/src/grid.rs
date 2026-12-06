@@ -476,7 +476,8 @@ pub fn show(ui: &mut egui::Ui, view: GridView<'_>, thumbs: &mut ThumbCache) -> G
                 };
                 let (at, file) = section.items[i];
                 let response = ui.interact(rect, ui.scope_id().with(("cell", s, at)), egui::Sense::click_and_drag());
-                paint_cell(ui, &view, thumbs, rect, layout.row_height, (at, file));
+                let picture = egui::Rect::from_min_size(rect.min, egui::vec2(rect.width(), layout.row_height));
+                paint_cell(ui, &view, thumbs, rect, (layout.row_height, response.hovered()), (at, file));
                 let name = file.name();
                 let selected = view.selection.contains(&at);
                 response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, &name));
@@ -492,12 +493,19 @@ pub fn show(ui: &mut egui::Ui, view: GridView<'_>, thumbs: &mut ThumbCache) -> G
                 if response.hovered() {
                     hovered = Some(at);
                 }
-                if response.double_clicked() {
+                // The selection circle adds the photo to the selection or
+                // takes it out, as with Ctrl, however fast it is clicked.
+                let on_check = response.clicked()
+                    && response
+                        .interact_pointer_pos()
+                        .is_some_and(|at| at.distance(check_spot(picture)) <= MARK_RADIUS + 2.0);
+                if response.double_clicked() && !on_check {
                     action = Some(GridAction::Open(at));
                     action_section = Some(s);
                 } else if response.clicked() {
                     let modifiers = ui.input(|i| i.modifiers);
-                    action = Some(GridAction::Click { at, toggle: modifiers.command, range: modifiers.shift });
+                    let toggle = modifiers.command || on_check;
+                    action = Some(GridAction::Click { at, toggle, range: modifiers.shift && !on_check });
                     action_section = Some(s);
                 }
                 if response.drag_started() {
@@ -933,7 +941,7 @@ fn paint_cell(
     view: &GridView<'_>,
     thumbs: &mut ThumbCache,
     rect: egui::Rect,
-    row_height: f32,
+    (row_height, hovered): (f32, bool),
     (at, file): (FileRef, &MediaFile),
 ) {
     let p = crate::theme::palette(ui);
@@ -965,33 +973,99 @@ fn paint_cell(
         }
     }
     let radius = THUMB_RADIUS + 3;
-    if view.selection.contains(&at) {
+    let selected = view.selection.contains(&at);
+    if selected {
         let ring = egui::Stroke::new(3.0, p.accent);
         painter.rect_stroke(picture.expand(2.0), radius, ring, egui::StrokeKind::Outside);
     } else if view.current == Some(at) {
         let ring = egui::Stroke::new(2.0, p.text_faint);
         painter.rect_stroke(picture.expand(2.0), radius, ring, egui::StrokeKind::Outside);
     }
-    if file.meta.star {
-        paint_star(&painter, picture.left_bottom() + egui::vec2(6.0, -4.0), 16.0);
-    }
-    let mut corner = picture.right_top() + egui::vec2(-14.0, 14.0);
-    for (icon, _) in badges(file) {
-        painter.circle_filled(corner, 10.0, egui::Color32::from_black_alpha(150));
-        icons::paint(&painter, corner, icon, 12.0, egui::Color32::WHITE);
-        corner.x -= 22.0;
-    }
-    if file.kind == MediaKind::Video {
-        let at = picture.right_bottom() + egui::vec2(-14.0, -14.0);
-        painter.circle_filled(at, 10.0, egui::Color32::from_black_alpha(150));
-        icons::paint(&painter, at, icons::PLAY, 11.0, egui::Color32::WHITE);
-    }
+    paint_marks(ui, &painter, picture, file, (hovered, selected), thumbs.duration(&file.path));
     if let Some(text) = view.captions.text(file) {
         let mut job = egui::text::LayoutJob::simple_singleline(text, egui::FontId::proportional(12.0), p.text_soft);
         job.wrap = egui::text::TextWrapping::truncate_at_width(picture.width());
         let galley = ui.fonts_mut(|f| f.layout_job(job));
         let pos = egui::pos2(picture.center().x - galley.size().x / 2.0, picture.bottom() + 2.0);
         painter.galley(pos, galley, p.text_soft);
+    }
+}
+
+/// Round marks on a thumbnail: how big and how far in from its edges.
+const MARK_RADIUS: f32 = 11.0;
+const MARK_INSET: f32 = 8.0;
+
+/// Where the selection circle of a tile showing `picture` is.
+fn check_spot(picture: egui::Rect) -> egui::Pos2 {
+    picture.left_top() + egui::Vec2::splat(MARK_INSET + MARK_RADIUS)
+}
+
+/// The dark see-through backing of the marks.
+fn shade(alpha: u8) -> egui::Color32 {
+    egui::Color32::from_rgba_unmultiplied(10, 12, 16, alpha)
+}
+
+/// A photo's marks: the selection circle (on hover), the star bottom left,
+/// the video's length bottom right, edits and a location top right.
+fn paint_marks(
+    ui: &egui::Ui,
+    painter: &egui::Painter,
+    picture: egui::Rect,
+    file: &MediaFile,
+    (hovered, selected): (bool, bool),
+    duration: Option<std::time::Duration>,
+) {
+    let p = crate::theme::palette(ui);
+    let r = MARK_RADIUS;
+    if hovered {
+        let at = check_spot(picture);
+        if selected {
+            painter.circle(at, r, p.accent, egui::Stroke::new(1.5, p.accent));
+            // Lucide's check, drawn: m5 12 5 5 9-10 in a 24 box, 13 wide.
+            let k = 13.0 / 24.0;
+            let point = |x: f32, y: f32| at + egui::vec2((x - 12.0) * k, (y - 12.0) * k);
+            let tick = vec![point(5.0, 12.0), point(10.0, 17.0), point(19.0, 7.0)];
+            painter.add(egui::Shape::line(tick, egui::Stroke::new(3.0 * k, p.on_accent)));
+        } else {
+            painter.circle(at, r, shade(115), egui::Stroke::new(1.5, egui::Color32::from_white_alpha(217)));
+        }
+    }
+    if file.meta.star {
+        let at = picture.left_bottom() + egui::vec2(MARK_INSET + r, -MARK_INSET - r);
+        painter.circle_filled(at, r, shade(158));
+        painter.text(at, egui::Align2::CENTER_CENTER, "★", egui::FontId::proportional(14.0), p.star);
+    }
+    let mut corner = picture.right_top() + egui::vec2(-MARK_INSET - r, MARK_INSET + r);
+    for (icon, _) in badges(file) {
+        painter.circle_filled(corner, r, shade(158));
+        icons::paint(painter, corner, icon, 12.0, egui::Color32::WHITE);
+        corner.x -= 2.0 * r + 4.0;
+    }
+    if file.kind == MediaKind::Video {
+        // A pill with a play sign and the length, or just the sign when the
+        // length is unknown or the tile too narrow for it.
+        let text = duration.filter(|_| picture.width() >= 96.0).map(crate::player::clock);
+        let galley = text.map(|text| {
+            ui.fonts_mut(|f| {
+                f.layout_no_wrap(text, crate::theme::weight(crate::theme::SEMIBOLD, 11.0), egui::Color32::WHITE)
+            })
+        });
+        let width = galley.as_ref().map_or(2.0 * r, |g| 6.0 + 10.0 + 4.0 + g.size().x + 8.0);
+        let pill = egui::Rect::from_min_max(
+            picture.right_bottom() - egui::vec2(MARK_INSET + width, MARK_INSET + 2.0 * r),
+            picture.right_bottom() - egui::vec2(MARK_INSET, MARK_INSET),
+        );
+        painter.rect_filled(pill, r, shade(173));
+        let sign = if galley.is_some() { egui::pos2(pill.left() + 6.0 + 5.0, pill.center().y) } else { pill.center() };
+        // The filled triangle of the design, M7 5v14l11-7z in a 24 box, 10 wide.
+        let k = 10.0 / 24.0;
+        let point = |x: f32, y: f32| sign + egui::vec2((x - 12.0) * k, (y - 12.0) * k);
+        let triangle = vec![point(7.0, 5.0), point(18.0, 12.0), point(7.0, 19.0)];
+        painter.add(egui::Shape::convex_polygon(triangle, egui::Color32::WHITE, egui::Stroke::NONE));
+        if let Some(galley) = galley {
+            let at = egui::pos2(pill.left() + 6.0 + 10.0 + 4.0, pill.center().y - galley.size().y / 2.0);
+            painter.galley(at, galley, egui::Color32::WHITE);
+        }
     }
 }
 

@@ -349,6 +349,24 @@ fn double_click(harness: &mut Harness<'_, PiccoApp>, label: &str) {
     double_click_at(harness, pos);
 }
 
+/// One click at `pos`, after a pause, so it is not taken for a double click.
+fn click_at(harness: &mut Harness<'_, PiccoApp>, pos: egui::Pos2) {
+    for _ in 0..10 {
+        harness.step();
+    }
+    harness.hover_at(pos);
+    harness.step();
+    for pressed in [true, false] {
+        harness.event(egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+    }
+    harness.run_steps(2);
+}
+
 fn double_click_at(harness: &mut Harness<'_, PiccoApp>, pos: egui::Pos2) {
     // Pause first, or egui takes it for a triple click after the last one.
     for _ in 0..10 {
@@ -1097,6 +1115,30 @@ fn thumbnail_size_by_ctrl_wheel() {
     // The size is in the View menu only, even with the tray shown.
     assert!(harness.query_by_role(egui::accesskit::Role::Slider).is_none());
     screenshot(&mut harness, "thumb-size");
+}
+
+#[test]
+fn the_circle_on_a_thumbnail_selects_it() {
+    let fixture = Fixture::new("check");
+    let mut harness = harness(&fixture.dir);
+    wait_until(&mut harness, "the folder scan", |app| app.folder_count() == 1);
+    harness.get_by_label("a.png").click();
+    harness.step();
+    assert_eq!(harness.state().selected_count(), 1);
+
+    // The circle shows on hover, in the top left corner; a click there adds
+    // the photo to the selection, another takes it out.
+    let b = harness.get_by_label("b.png").rect();
+    let circle = b.left_top() + egui::vec2(19.0, 19.0);
+    click_at(&mut harness, circle);
+    assert_eq!(harness.state().selected_count(), 2);
+    screenshot(&mut harness, "check-circle");
+    click_at(&mut harness, circle);
+    assert_eq!(harness.state().selected_count(), 1);
+    // Elsewhere a click picks just that photo.
+    click_at(&mut harness, b.center());
+    assert_eq!(harness.state().selected_count(), 1);
+    assert_eq!(harness.state().current_name().as_deref(), Some("b.png"));
 }
 
 #[test]
@@ -2107,6 +2149,10 @@ fn video_plays_saves_a_frame_and_plays_in_slideshows() {
     wait_until(&mut harness, "the folder scan", |app| app.folder_count() == 1);
     harness.get_by_label("clip.mp4").click();
     harness.step();
+    // Its tile shows how long it is.
+    wait_until(&mut harness, "the thumbnail", |app| app.thumbnails_pending() == 0);
+    assert_eq!(harness.state().current_video_length().map(|d| d.as_secs()), Some(4));
+    screenshot(&mut harness, "video-tile");
     harness.key_press(Key::Enter);
     wait_until(&mut harness, "the first frame", |app| app.player_state().2);
     assert!(!harness.state().player_state().0, "videos open paused");

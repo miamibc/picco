@@ -13,6 +13,7 @@ use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Condvar, Mutex};
+use std::time::Duration;
 
 pub enum Thumb {
     Pending,
@@ -30,9 +31,11 @@ struct Job {
     path: PathBuf,
     kind: MediaKind,
     meta: PhotoMeta,
+    /// A video whose length is not known yet: ask ffprobe too.
+    probe: bool,
 }
 
-type Done = (PathBuf, Result<egui::ColorImage, String>);
+type Done = (PathBuf, Result<egui::ColorImage, String>, Option<Duration>);
 
 /// Jobs in the order the workers take them, front first.
 #[derive(Default)]
@@ -57,6 +60,8 @@ pub struct ThumbCache {
     /// Width to height of every thumbnail made this run, kept when the
     /// texture goes: the grid lays its rows out by them.
     aspects: HashMap<PathBuf, f32>,
+    /// How long the videos are, found along with their thumbnails.
+    durations: HashMap<PathBuf, Duration>,
 }
 
 impl ThumbCache {
@@ -94,7 +99,13 @@ impl ThumbCache {
                                 egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw())
                             })
                             .map_err(|e| e.to_string());
-                        if done_tx.send((job.path, result)).is_err() {
+                        let duration = job
+                            .probe
+                            .then(|| picco_core::video::probe(&job.path).ok())
+                            .flatten()
+                            .map(|info| info.duration)
+                            .filter(|d| !d.is_zero());
+                        if done_tx.send((job.path, result, duration)).is_err() {
                             return;
                         }
                         ctx.request_repaint();
@@ -102,7 +113,15 @@ impl ThumbCache {
                 })
                 .expect("spawn thumbnail worker");
         }
-        Self { thumbs: HashMap::new(), shared, done, frame: 0, shown: Vec::new(), aspects: HashMap::new() }
+        Self {
+            thumbs: HashMap::new(),
+            shared,
+            done,
+            frame: 0,
+            shown: Vec::new(),
+            aspects: HashMap::new(),
+            durations: HashMap::new(),
+        }
     }
 
     /// Uploads finished thumbnails to the GPU. Call once per frame, before
@@ -110,7 +129,10 @@ impl ThumbCache {
     pub fn poll(&mut self, ctx: &egui::Context) {
         self.frame += 1;
         self.shown.clear();
-        while let Ok((path, result)) = self.done.try_recv() {
+        while let Ok((path, result, duration)) = self.done.try_recv() {
+            if let Some(duration) = duration {
+                self.durations.insert(path.clone(), duration);
+            }
             // Dropped while it was decoding: no longer wanted.
             let Some(entry) = self.thumbs.get_mut(&path) else { continue };
             entry.thumb = match result {
@@ -136,6 +158,16 @@ impl ThumbCache {
         self.aspects.get(path).copied()
     }
 
+    /// How long a video is, once its thumbnail was made (and ffprobe told).
+    pub fn duration(&self, path: &Path) -> Option<Duration> {
+        self.durations.get(path).copied()
+    }
+
+    fn job(&self, path: &Path, kind: MediaKind, meta: &PhotoMeta) -> Job {
+        let probe = kind == MediaKind::Video && !self.durations.contains_key(path);
+        Job { path: path.to_path_buf(), kind, meta: meta.clone(), probe }
+    }
+
     /// Forgets a thumbnail so it is rendered again, e.g. after its edits changed.
     pub fn invalidate(&mut self, path: &Path) {
         self.thumbs.remove(path);
@@ -145,8 +177,9 @@ impl ThumbCache {
     /// goes to the front of the queue.
     pub fn get(&mut self, path: &Path, kind: MediaKind, meta: &PhotoMeta) -> &Thumb {
         let frame = self.frame;
+        let job = (!self.thumbs.contains_key(path)).then(|| self.job(path, kind, meta));
         let entry = self.thumbs.entry(path.to_path_buf()).or_insert_with(|| {
-            let job = Job { path: path.to_path_buf(), kind, meta: meta.clone() };
+            let job = job.expect("a job for a new thumbnail");
             if let Ok(mut queue) = self.shared.queue.lock() {
                 queue.jobs.push_front(job);
             }
@@ -172,7 +205,7 @@ impl ThumbCache {
             match self.thumbs.get_mut(&file.path) {
                 None => {
                     self.thumbs.insert(file.path.clone(), Entry { thumb: Thumb::Pending, used: self.frame });
-                    jobs.push_back(Job { path: file.path.clone(), kind: file.kind, meta: file.meta.clone() });
+                    jobs.push_back(self.job(&file.path, file.kind, &file.meta));
                 }
                 Some(entry) => {
                     entry.used = self.frame;

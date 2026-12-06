@@ -240,8 +240,11 @@ tests), `make testdata` (a test library in `testdata/library`, see
   under the cursor (or the selected one), and for several photos — how many
   are selected and how much they weigh. While Picco looks for photos, it also
   shows how many have been found so far.
-- Badges in the corner of a thumbnail: **✏** — the photo has edits, **📍** —
-  it is known where it was taken (the tooltip says the same).
+- Marks on a thumbnail: a star bottom left for a starred photo, the length of
+  a video bottom right, and top right the pencil — the photo has edits — and
+  the pin — it is known where it was taken (the tooltip says the same). On
+  hover a circle shows in the top left corner: a click on it adds the photo to
+  the selection or takes it out, as **Ctrl+click** does.
 - **Starred** next to the search shows only starred photos, **Video** — only
   videos, **All** — everything again.
 - **View**: captions under the thumbnails (none by default; file name,
@@ -287,7 +290,8 @@ Order**. Photos from folders that are not in Picco are shown as black tiles
 with an **Add Folder** button. Right click on an album on the left — **Rename
 Album…** and **Delete Album…** (the photos stay where they are).
 
-Selection: click — one photo, **Ctrl+click** — add/remove, **Shift+click** —
+Selection: click — one photo, **Ctrl+click** (or the circle in the corner of a
+thumbnail) — add/remove, **Shift+click** —
 a range (across the folders and albums of the ribbon, too), **Ctrl+A / Ctrl+I / Ctrl+D** — select all / invert / select none.
 The **Picture** and **File** menu commands work on all selected photos.
 

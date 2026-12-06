@@ -4194,6 +4194,11 @@ impl PiccoApp {
         self.thumbs.pending()
     }
 
+    /// How long the current video is, as its thumbnail's tile shows.
+    pub fn current_video_length(&self) -> Option<std::time::Duration> {
+        self.current.and_then(|at| self.file(at)).and_then(|f| self.thumbs.duration(&f.path))
+    }
+
     /// Edit > Copy All Effects, Select All, Edit > Paste All Effects.
     pub fn copy_and_paste_to_all(&mut self) {
         self.copy_effects();
