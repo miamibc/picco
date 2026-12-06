@@ -7,6 +7,9 @@ use std::sync::atomic::{AtomicU8, Ordering};
 
 /// Corners of buttons, fields and rows.
 pub const RADIUS: u8 = 8;
+/// Rows of the left panel.
+pub const ROW_HEIGHT: f32 = 34.0;
+
 /// Corners of floating bars, menus and dialogs.
 pub const FLOAT_RADIUS: u8 = 12;
 

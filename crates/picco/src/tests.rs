@@ -1455,10 +1455,7 @@ fn settings_come_back_next_time() {
     let ctx = harness.ctx.clone();
     let mut settings = harness.state().settings_for_test(&ctx);
     let sections = settings.get("left_sections").cloned().unwrap_or_default();
-    assert!(
-        sections.contains("timeline=1") && sections.contains("timeline/") && sections.contains("folders=1"),
-        "{sections}"
-    );
+    assert!(sections.contains("timeline=1") && sections.contains("timeline/"), "{sections}");
     assert_eq!(settings.get("info_width").map(String::as_str), Some("280"));
     assert_eq!(settings.get("thumb_size").map(String::as_str), Some("200"));
     assert_eq!(settings.get("folder_tree").map(String::as_str), Some("true"));
@@ -2808,7 +2805,7 @@ fn speaks_russian() {
     fixed_dates(&fixture.dir);
     let mut harness = harness(&fixture.dir);
     wait_until(&mut harness, "the folder scan", |app| app.folder_count() == 1);
-    harness.get_by_label("Библиотека");
+    harness.get_by_label("Меню");
     harness.get_by_label("Holiday, 4 фотографии  ·  Октябрь 2026");
     harness.get_by_label("Меню").click();
     harness.run_steps(2);
@@ -3197,9 +3194,7 @@ fn website_shots() {
     let key = harness.state().place_keys()[0].clone();
     harness.state_mut().open_place(&key);
     harness.step();
-    // The section of the left panel, below the top bar's "Places".
-    let section = harness.get_all_by_label("Places").max_by(|a, b| a.rect().top().total_cmp(&b.rect().top()));
-    section.expect("the Places section").click();
+    harness.get_by_label("Places").click();
     harness.run();
     wait_until(&mut harness, "thumbnails", |app| app.thumbnails_pending() == 0);
     shot(&mut harness, "picco-4");

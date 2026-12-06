@@ -10,6 +10,7 @@ mod grid;
 mod icons;
 mod info;
 mod logo;
+mod nav;
 mod player;
 mod slideshow;
 mod star;

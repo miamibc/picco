@@ -6,6 +6,7 @@ use crate::grid::{
 };
 use crate::icons;
 use crate::info::{InfoPanel, TagAction};
+use crate::nav::{NavRow, nav_header, nav_header_menu, nav_row};
 use crate::slideshow::{Slideshow, SlideshowAction};
 use crate::thumbs::{Thumb, ThumbCache};
 use crate::viewer::{self, Viewer, ViewerAction};
@@ -220,8 +221,6 @@ pub struct PiccoApp {
     /// Open (true) or closed sections of the left panel, by name, as last
     /// seen; remembered between runs.
     sections: RefCell<BTreeMap<String, bool>>,
-    /// Sections whose remembered state was put back this run.
-    sections_restored: RefCell<BTreeSet<String>>,
     /// The folder to open once the first scan is done.
     last_folder: Option<PathBuf>,
     /// Settings as last saved, and since when they have differed.
@@ -318,7 +317,6 @@ impl PiccoApp {
             sidebar_width: 260.0,
             info_width: 280.0,
             sections: RefCell::default(),
-            sections_restored: RefCell::default(),
             last_folder: None,
             saved_settings: config::Settings::new(),
             settings_changed: None,
@@ -534,7 +532,6 @@ impl PiccoApp {
                 Some((unescape_key(key), open == "1"))
             })
             .collect();
-        self.sections_restored.get_mut().clear();
         self.last_folder = get("last_folder").map(PathBuf::from);
         self.theme = match get("theme") {
             Some("dark") => egui::ThemePreference::Dark,
@@ -1898,9 +1895,18 @@ impl PiccoApp {
             icons::named(menu, tr!("Menu"));
             let mark = self.mark.get_or_insert_with(|| crate::logo::mark(ui.ctx()));
             ui.add(egui::Image::new((mark.id(), egui::vec2(24.0, 24.0))));
-            ui.label(egui::RichText::new("Picco").font(crate::theme::weight(crate::theme::SEMIBOLD, 15.0)));
-            ui.label(egui::RichText::new("/").color(p.text_faint));
-            ui.add(egui::Label::new(egui::RichText::new(self.section_name()).color(p.text_soft)).truncate());
+            // One label, so it reads "Picco / Places", apart from the Places row.
+            let mut crumbs = egui::text::LayoutJob::default();
+            let part = |font, color| egui::TextFormat {
+                font_id: font,
+                color,
+                valign: egui::Align::Center,
+                ..Default::default()
+            };
+            crumbs.append("Picco", 0.0, part(crate::theme::weight(crate::theme::SEMIBOLD, 15.0), p.text));
+            crumbs.append("/", 10.0, part(egui::FontId::proportional(13.0), p.text_faint));
+            crumbs.append(&self.section_name(), 10.0, part(egui::FontId::proportional(13.0), p.text_soft));
+            ui.add(egui::Label::new(crumbs).truncate());
             if self.view != View::Library {
                 return;
             }
@@ -2508,166 +2514,186 @@ impl PiccoApp {
     }
 
     fn folder_list(&mut self, ui: &mut egui::Ui) {
-        ui.heading(tr!("Library"));
-        ui.separator();
+        let p = crate::theme::palette(ui);
+        let footer = egui::Frame::new().inner_margin(egui::Margin { left: 0, right: 0, top: 10, bottom: 4 });
+        egui::Panel::bottom("library_footer").frame(footer).show(ui, |ui| self.library_footer(ui, &p));
         // One scroll for the whole list: an open Timeline or Places can be
         // taller than the window.
-        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| self.library_sections(ui));
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            ui.add_space(4.0);
+            ui.spacing_mut().item_spacing.y = 1.0;
+            self.library_sections(ui, &p);
+        });
     }
 
-    fn library_sections(&mut self, ui: &mut egui::Ui) {
+    /// Under the list: Add Folder, and how much the library holds.
+    fn library_footer(&mut self, ui: &mut egui::Ui, p: &crate::theme::Palette) {
+        let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 36.0), egui::Sense::click());
+        let fill = if response.hovered() { p.hover } else { egui::Color32::TRANSPARENT };
+        ui.painter().rect_filled(rect, crate::theme::RADIUS, fill);
+        let r = rect.shrink(0.5);
+        let corners = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()];
+        ui.painter().extend(egui::Shape::dashed_line(&corners, egui::Stroke::new(1.0, p.float_line), 4.0, 3.0));
+        let text = tr!("Add Folder…");
+        let galley = ui.painter().layout_no_wrap(text.into(), egui::FontId::proportional(13.0), p.text);
+        let width = icons::SIZE + 8.0 + galley.size().x;
+        let left = rect.center().x - width / 2.0;
+        icons::paint(
+            ui.painter(),
+            egui::pos2(left + icons::SIZE / 2.0, rect.center().y),
+            icons::PLUS,
+            icons::SIZE,
+            p.text,
+        );
+        ui.painter().galley(
+            egui::pos2(left + icons::SIZE + 8.0, rect.center().y - galley.size().y / 2.0),
+            galley,
+            p.text,
+        );
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, text));
+        if response.on_hover_text(tr!("Choose the folders Picco shows")).clicked() {
+            self.open_folder_manager();
+        }
+        ui.add_space(4.0);
+        let files: usize = self.folders.iter().map(|f| f.files.len()).sum();
+        let bytes: u64 = self.folders.iter().flat_map(|f| &f.files).map(|f| f.size).sum();
+        let summary = [plural(files, "photo"), plural(self.folders.len(), "folder"), crate::info::human_size(bytes)];
+        ui.horizontal(|ui| {
+            ui.add_space(4.0);
+            ui.label(egui::RichText::new(summary.join(" · ")).size(12.0).color(p.text_faint));
+        });
+    }
+
+    fn library_sections(&mut self, ui: &mut egui::Ui, p: &crate::theme::Palette) {
         let starred = self.folders.iter().flat_map(|f| &f.files).filter(|f| f.meta.star).count();
-        if ui
-            .selectable_label(
-                self.source == Some(Source::Starred),
-                (icons::atom(icons::STAR), format!("{}  ({starred})", tr!("Starred Photos"))),
-            )
-            .clicked()
-        {
+        let row = NavRow::new(Some(icons::STAR), tr!("Starred Photos")).count(starred);
+        if nav_row(ui, p, row.selected(self.source == Some(Source::Starred))).0.clicked() {
             self.select_source(Source::Starred);
         }
-        if self.show_tray
-            && !self.tray.is_empty()
-            && ui
-                .selectable_label(
-                    self.source == Some(Source::Tray),
-                    format!("{}  ({})", tr!("Photo Tray"), self.tray.len()),
-                )
-                .clicked()
-        {
-            self.select_source(Source::Tray);
-        }
-        let albums = self.album_list();
-        let mut picked_album = None;
-        if !albums.is_empty() {
-            let open = self.section_open("albums", true);
-            let section = egui::CollapsingHeader::new(egui::RichText::new(tr!("Albums")).strong())
-                .id_salt("albums")
-                .open(Some(open))
-                .show(ui, |ui| {
-                    for (token, name, count) in &albums {
-                        let open = self.source == Some(Source::Album(token.clone()));
-                        let response = ui.selectable_label(open, format!("{name}  ({count})"));
-                        if response.clicked() {
-                            picked_album = Some(token.clone());
-                        }
-                        if let Some(drag) = drop_target(ui, &response) {
-                            self.selection = drag.0.iter().copied().collect();
-                            self.add_to_album(token, name);
-                        }
-                        response.context_menu(|ui| {
-                            if ui.button(tr!("Rename Album…")).clicked() {
-                                self.album_rename = Some((token.clone(), name.clone()));
-                            }
-                            if ui.button(tr!("Delete Album…")).clicked() {
-                                self.confirm_album_delete = Some(token.clone());
-                            }
-                        });
-                    }
-                });
-            self.section_clicked(&section.header_response, "albums", open);
-        }
-        if let Some(token) = picked_album {
-            self.select_source(Source::Album(token));
+        if self.show_tray && !self.tray.is_empty() {
+            let row = NavRow::new(Some(icons::TRAY), tr!("Photo Tray")).count(self.tray.len());
+            if nav_row(ui, p, row.selected(self.source == Some(Source::Tray))).0.clicked() {
+                self.select_source(Source::Tray);
+            }
         }
         let mut picked_source = None;
         let months = library::months(&self.folders);
         if !months.is_empty() {
             let open = self.section_open("timeline", false);
-            let section =
-                egui::CollapsingHeader::new(tr!("Timeline")).id_salt("timeline").open(Some(open)).show(ui, |ui| {
-                    let mut years: Vec<(&str, Vec<&(String, usize)>)> = Vec::new();
-                    for entry in &months {
-                        match years.last_mut() {
-                            Some((year, list)) if *year == &entry.0[..4] => list.push(entry),
-                            _ => years.push((&entry.0[..4], vec![entry])),
+            let row = NavRow::new(Some(icons::CLOCK), tr!("Timeline")).open(open);
+            self.section_clicked(nav_row(ui, p, row), "timeline", open);
+            if open {
+                let mut years: Vec<(&str, Vec<&(String, usize)>)> = Vec::new();
+                for entry in &months {
+                    match years.last_mut() {
+                        Some((year, list)) if *year == &entry.0[..4] => list.push(entry),
+                        _ => years.push((&entry.0[..4], vec![entry])),
+                    }
+                }
+                for (year, list) in years {
+                    let total: usize = list.iter().map(|(_, n)| n).sum();
+                    let key = format!("timeline/{year}");
+                    let year_open = self.section_open(&key, false);
+                    let row = NavRow::new(None, year).count(total).depth(1).open(year_open);
+                    self.section_clicked(nav_row(ui, p, row), &key, year_open);
+                    if !year_open {
+                        continue;
+                    }
+                    for (key, count) in list {
+                        let label = crate::i18n::month_label(key);
+                        let row = NavRow::new(None, &label).count(*count).depth(2);
+                        if nav_row(ui, p, row.selected(self.source == Some(Source::Month(key.clone())))).0.clicked() {
+                            picked_source = Some(Source::Month(key.clone()));
                         }
                     }
-                    for (year, list) in years {
-                        let total: usize = list.iter().map(|(_, n)| n).sum();
-                        let key = format!("timeline/{year}");
-                        let year_open = self.section_open(&key, false);
-                        let header = egui::CollapsingHeader::new(format!("{year}  ({total})")).id_salt(year);
-                        let year_section = header.open(Some(year_open)).show(ui, |ui| {
-                            for (key, count) in list {
-                                let open = self.source == Some(Source::Month(key.clone()));
-                                let label = format!("{}  ({count})", crate::i18n::month_label(key));
-                                if ui.selectable_label(open, label).clicked() {
-                                    picked_source = Some(Source::Month(key.clone()));
-                                }
-                            }
-                        });
-                        self.section_clicked(&year_section.header_response, &key, year_open);
-                    }
-                });
-            self.section_clicked(&section.header_response, "timeline", open);
+                }
+            }
         }
         let places = library::places(&self.folders);
         if !places.is_empty() {
             let open = self.section_open("places", false);
-            let section =
-                egui::CollapsingHeader::new(tr!("Places")).id_salt("places").open(Some(open)).show(ui, |ui| {
-                    for place in &places {
-                        let open = self.source == Some(Source::Place(place.key.clone()));
-                        let label = format!("{}  ({})", place.label(), place.members.len());
-                        let response = ui.selectable_label(open, label);
-                        if response.on_hover_text(library::place_coordinates(place.center)).clicked() {
-                            picked_source = Some(Source::Place(place.key.clone()));
-                        }
+            let row = NavRow::new(Some(icons::MAP_PIN), tr!("Places")).open(open);
+            self.section_clicked(nav_row(ui, p, row), "places", open);
+            if open {
+                for place in &places {
+                    let label = place.label();
+                    let selected = self.source == Some(Source::Place(place.key.clone()));
+                    let row = NavRow::new(None, &label).count(place.members.len()).depth(1).selected(selected);
+                    let (response, _) = nav_row(ui, p, row);
+                    if response.on_hover_text(library::place_coordinates(place.center)).clicked() {
+                        picked_source = Some(Source::Place(place.key.clone()));
                     }
-                });
-            self.section_clicked(&section.header_response, "places", open);
+                }
+            }
         }
         if let Some(source) = picked_source {
             self.select_source(source);
         }
-        ui.separator();
-        let id = ui.make_persistent_id("folders");
-        self.restore_state(ui.ctx(), id, "folders");
-        egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, true)
-            .show_header(ui, |ui| {
-                ui.strong(tr!("Folders"));
-                let menu = ui.menu_button(icons::atom(icons::MORE), |ui| self.folder_list_options(ui));
-                icons::named(menu.response, tr!("Tree or list, and order"));
-            })
-            .body(|ui| {
-                let mut rows = Vec::new();
-                if self.folder_tree {
-                    for node in self.folder_nodes() {
-                        self.folder_node(ui, &node, "tree", &mut rows);
-                    }
-                } else if self.folder_sort == FolderSort::Date {
-                    let order = self.folder_order();
-                    let mut years: Vec<(String, Vec<usize>)> = Vec::new();
-                    for index in order {
-                        let year = self.folder_first_date(index).get(..4).unwrap_or("?").to_owned();
-                        match years.last_mut() {
-                            Some((y, list)) if *y == year => list.push(index),
-                            _ => years.push((year, vec![index])),
-                        }
-                    }
-                    for (year, list) in years {
-                        let title = format!("{year}  ({})", plural(list.len(), "folder"));
-                        let key = format!("folders/{year}");
-                        let year_open = self.section_open(&key, true);
-                        let year_section = egui::CollapsingHeader::new(title)
-                            .id_salt(("year", &year))
-                            .open(Some(year_open))
-                            .show(ui, |ui| {
-                                for index in list {
-                                    rows.push((index, self.folder_row(ui, index)));
-                                }
-                            });
-                        self.section_clicked(&year_section.header_response, &key, year_open);
-                    }
-                } else {
-                    for index in self.folder_order() {
-                        rows.push((index, self.folder_row(ui, index)));
+
+        ui.add_space(18.0);
+        if nav_header(ui, p, tr!("Albums"), icons::PLUS, tr!("New Album… (Ctrl+N)")).clicked() {
+            self.new_album = Some(String::new());
+        }
+        let mut picked_album = None;
+        for (token, name, count) in &self.album_list() {
+            let row = NavRow::new(Some(icons::ALBUM), name).count(*count);
+            let (response, _) = nav_row(ui, p, row.selected(self.source == Some(Source::Album(token.clone()))));
+            if response.clicked() {
+                picked_album = Some(token.clone());
+            }
+            if let Some(drag) = drop_target(ui, &response) {
+                self.selection = drag.0.iter().copied().collect();
+                self.add_to_album(token, name);
+            }
+            response.context_menu(|ui| {
+                if ui.button(tr!("Rename Album…")).clicked() {
+                    self.album_rename = Some((token.clone(), name.clone()));
+                }
+                if ui.button(tr!("Delete Album…")).clicked() {
+                    self.confirm_album_delete = Some(token.clone());
+                }
+            });
+        }
+        if let Some(token) = picked_album {
+            self.select_source(Source::Album(token));
+        }
+
+        ui.add_space(18.0);
+        let options = |ui: &mut egui::Ui| self.folder_list_options(ui);
+        nav_header_menu(ui, p, tr!("Folders"), icons::LIST_FILTER, tr!("Tree or list, and order"), options);
+        let mut rows = Vec::new();
+        if self.folder_tree {
+            for node in self.folder_nodes() {
+                self.folder_node(ui, p, &node, "tree", 0, &mut rows);
+            }
+        } else if self.folder_sort == FolderSort::Date {
+            let order = self.folder_order();
+            let mut years: Vec<(String, Vec<usize>)> = Vec::new();
+            for index in order {
+                let year = self.folder_first_date(index).get(..4).unwrap_or("?").to_owned();
+                match years.last_mut() {
+                    Some((y, list)) if *y == year => list.push(index),
+                    _ => years.push((year, vec![index])),
+                }
+            }
+            for (year, list) in years {
+                let key = format!("folders/{year}");
+                let year_open = self.section_open(&key, true);
+                let folders = plural(list.len(), "folder");
+                let row = NavRow::new(None, &year).count_text(folders).open(year_open);
+                self.section_clicked(nav_row(ui, p, row), &key, year_open);
+                if year_open {
+                    for index in list {
+                        rows.push((index, self.folder_row(ui, p, index, 1, None).0));
                     }
                 }
-                self.folder_rows_done(ui, rows);
-            });
-        self.note_section(ui.ctx(), id, "folders");
+            }
+        } else {
+            for index in self.folder_order() {
+                rows.push((index, self.folder_row(ui, p, index, 0, None).0));
+            }
+        }
+        self.folder_rows_done(ui, rows);
     }
 
     /// Whether the section `key` is open: as last left, else `default`.
@@ -2675,38 +2701,30 @@ impl PiccoApp {
         self.sections.borrow().get(key).copied().unwrap_or(default)
     }
 
-    /// Opens or closes the section `key` when its header was clicked.
-    fn section_clicked(&self, header: &egui::Response, key: &str, was_open: bool) {
-        if header.clicked() {
+    /// Opens or closes the section `key` when its row or arrow was clicked.
+    fn section_clicked(&self, (row, arrow): (egui::Response, bool), key: &str, was_open: bool) {
+        if row.clicked() || arrow {
             self.sections.borrow_mut().insert(key.to_owned(), !was_open);
         }
     }
 
-    /// Puts back the remembered state of the section with this egui `id`.
-    fn restore_state(&self, ctx: &egui::Context, id: egui::Id, key: &str) {
-        if !self.sections_restored.borrow_mut().insert(key.to_owned()) {
-            return;
-        }
-        if let Some(&open) = self.sections.borrow().get(key) {
-            let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(ctx, id, open);
-            state.set_open(open);
-            state.store(ctx);
-        }
-    }
-
-    /// Remembers whether the section with this egui `id` is open now.
-    fn note_section(&self, ctx: &egui::Context, id: egui::Id, key: &str) {
-        if let Some(state) = egui::collapsing_header::CollapsingState::load(ctx, id) {
-            self.sections.borrow_mut().insert(key.to_owned(), state.is_open());
-        }
-    }
-
-    /// One folder in the list: name and count, a drop target for photos.
-    fn folder_row(&self, ui: &mut egui::Ui, index: usize) -> egui::Response {
+    /// One folder in the list: name and count, a drop target for photos;
+    /// with `open`, an arrow that opens what is in it (true when clicked).
+    fn folder_row(
+        &self,
+        ui: &mut egui::Ui,
+        p: &crate::theme::Palette,
+        index: usize,
+        depth: usize,
+        open: Option<bool>,
+    ) -> (egui::Response, bool) {
         let folder = &self.folders[index];
-        let label = format!("{}  ({})", folder.name, folder.files.len());
-        ui.selectable_label(self.source == Some(Source::Folder(index)), label)
-            .on_hover_text(folder.path.display().to_string())
+        let selected = self.source == Some(Source::Folder(index));
+        let icon = if selected { icons::FOLDER_OPEN } else { icons::FOLDER };
+        let mut row = NavRow::new(Some(icon), &folder.name).count(folder.files.len()).depth(depth).selected(selected);
+        row.open = open;
+        let (response, toggled) = nav_row(ui, p, row);
+        (response.on_hover_text(folder.path.display().to_string()), toggled)
     }
 
     /// Clicks, drops and context menus on the folder rows drawn this frame.
@@ -2727,31 +2745,41 @@ impl PiccoApp {
 
     /// A folder of the tree and, open or closed as last left, what is in it;
     /// `parent` names the branch it hangs from, for remembering that.
-    fn folder_node(&self, ui: &mut egui::Ui, node: &FolderNode, parent: &str, rows: &mut Vec<(usize, egui::Response)>) {
-        let mut row = |ui: &mut egui::Ui| match node.folder {
-            Some(index) => rows.push((index, self.folder_row(ui, index))),
+    fn folder_node(
+        &self,
+        ui: &mut egui::Ui,
+        p: &crate::theme::Palette,
+        node: &FolderNode,
+        parent: &str,
+        depth: usize,
+        rows: &mut Vec<(usize, egui::Response)>,
+    ) {
+        let key = format!("{parent}/{}", node.name);
+        let open = (!node.children.is_empty()).then(|| self.section_open(&key, true));
+        let toggled = match node.folder {
+            Some(index) => {
+                let (response, toggled) = self.folder_row(ui, p, index, depth, open);
+                rows.push((index, response));
+                toggled
+            }
             None => {
-                ui.label(egui::RichText::new(&node.name).weak());
+                // A folder on the way with no photos of its own.
+                let mut row = NavRow::new(Some(icons::FOLDER), &node.name).depth(depth).faint();
+                row.open = open;
+                let (response, toggled) = nav_row(ui, p, row);
+                response.clicked() || toggled
             }
         };
-        if node.children.is_empty() {
-            ui.horizontal(|ui| {
-                ui.add_space(ui.spacing().indent);
-                row(ui);
-            });
-            return;
-        }
-        let id = ui.make_persistent_id(("folder tree", &node.name, node.folder));
-        let key = format!("{parent}/{}", node.name);
-        self.restore_state(ui.ctx(), id, &key);
-        let header = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, true)
-            .show_header(ui, |ui| row(ui));
-        header.body(|ui| {
-            for child in &node.children {
-                self.folder_node(ui, child, &key, rows);
+        if let Some(was_open) = open {
+            if toggled {
+                self.sections.borrow_mut().insert(key.clone(), !was_open);
             }
-        });
-        self.note_section(ui.ctx(), id, &key);
+            if was_open {
+                for child in &node.children {
+                    self.folder_node(ui, p, child, &key, depth + 1, rows);
+                }
+            }
+        }
     }
 
     fn folder_list_options(&mut self, ui: &mut egui::Ui) {
@@ -2902,12 +2930,8 @@ impl PiccoApp {
         let sidebar = egui::Panel::left("folders")
             .resizable(true)
             .default_size(self.sidebar_width)
-            .frame(crate::theme::panel_frame(&p))
-            .show(ui, |ui| {
-                // A list, not buttons: rows as compact as egui makes them.
-                ui.spacing_mut().button_padding = egui::Style::default().spacing.button_padding;
-                self.folder_list(ui)
-            });
+            .frame(crate::theme::panel_frame(&p).inner_margin(egui::Margin::symmetric(10, 8)))
+            .show(ui, |ui| self.folder_list(ui));
         self.sidebar_width = sidebar.response.rect.width().round();
         if self.show_tray {
             let tray = egui::Panel::bottom("tray")

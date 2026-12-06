@@ -190,9 +190,12 @@ tests), `make testdata` (a test library in `testdata/library`, see
   selected, the menu works on it alone; otherwise on the whole selection.
   Right click on a folder on the left: slideshow, locate on disk, copy path,
   rescan, remove from Picco.
-- The sections on the left (**Albums**, **Folders**, **Timeline**, **Places**)
-  can be collapsed. The **…** button next to **Folders**: a flat list or a tree (folders where they sit on the disk), sorted
-  by name, date (newest first, grouped by year), recent changes or size.
+- **Timeline**, **Places** and the years in them open and close with a
+  click, folders of the tree with the arrow at the right. The **+** next to **Albums** makes a new
+  album; the button next to **Folders**: a flat list or a tree (folders where
+  they sit on the disk), sorted by name, date (newest first, grouped by year),
+  recent changes or size. At the bottom: **Add Folder…** (the Folder Manager)
+  and how many photos and folders the library holds and how much they weigh.
 - Folders are shown on the right as one continuous ribbon, as in Picasa: each
   has a header with its name, photo count, months taken and description.
   Clicking a folder on the left scrolls the ribbon to it, and while scrolling
