@@ -638,6 +638,36 @@ fn undo_and_redo_edits() {
 }
 
 #[test]
+fn editing_is_a_screen_of_its_own() {
+    let fixture = Fixture::new("edit-screen");
+    let mut harness = harness(&fixture.dir);
+    wait_until(&mut harness, "the folder scan", |app| app.folder_count() == 1);
+    harness.state_mut().open_file_named("b.png");
+    wait_until(&mut harness, "the photo to load", |app| app.viewer_loaded());
+    harness.step();
+    harness.get_by_label("Edit").click();
+    harness.run_steps(2);
+    // The panel instead of the strip, the caption and the round buttons.
+    harness.get_by_label("Back to Viewer");
+    harness.get_by_label("Auto Contrast");
+    assert!(harness.query_by_label("a.png").is_none(), "no filmstrip");
+    assert!(harness.query_by_label("Next (Right arrow; End for the last)").is_none());
+    harness.get_by_label("b.png   ·   No edits");
+    harness.get_by_label("Auto Contrast").click();
+    harness.run_steps(2);
+    harness.get_by_label_contains("Edits: 1 · file unchanged");
+    screenshot(&mut harness, "edit-screen");
+    harness.get_by_label("Undo").click();
+    harness.run_steps(2);
+    harness.get_by_label("b.png   ·   No edits");
+    harness.key_press(Key::Escape);
+    harness.run_steps(2);
+    assert!(harness.state().is_viewing(), "Esc leaves editing, not the photo");
+    harness.get_by_label("a.png");
+    harness.get_by_label("Back to Library");
+}
+
+#[test]
 fn round_buttons_beside_the_photo_step_through() {
     let fixture = Fixture::new("side-buttons");
     let mut harness = harness(&fixture.dir);
@@ -3334,6 +3364,9 @@ fn website_shots() {
     harness.step();
     wait_until(&mut harness, "filmstrip", |app| app.thumbnails_pending() == 0);
     shot(&mut harness, "picco-2");
+    // Out of editing, then out of the viewer.
+    harness.key_press(Key::Escape);
+    harness.step();
     harness.key_press(Key::Escape);
     harness.step();
 

@@ -313,7 +313,9 @@ in the folder you are, **Original** and the zoom (**Fit**, **1:1** and the
 percent); in a narrow window only icons stay. Under it is the caption field
 (saved on Enter).
 
-The **Edit** button opens the editing panel:
+The **Edit** button opens editing, a screen of its own: at the top are **←
+Back to Viewer** (**Esc** too), the file's name with how many edits it has,
+**Undo** and **Redo**; on the right is the editing panel:
 
 - **Basic Fixes**: Crop (a frame you draw, move and pull by its edges and
   corners; the proportions of Picasa 3 — print sizes, 4:3, 16:10, 16:9, 5:3, as

@@ -3505,7 +3505,7 @@ impl PiccoApp {
         };
         let at = self.current.unwrap_or_default();
         let position = listing.iter().position(|&r| r == at).unwrap_or(0);
-        if self.show_filmstrip && !self.viewer.is_full_screen() {
+        if self.show_filmstrip && !self.viewer.is_full_screen() && !self.viewer.is_editing(file) {
             let items: Vec<(FileRef, &MediaFile)> = listing
                 .iter()
                 .filter_map(|&r| Some((r, self.folders.get(r.0).and_then(|f| f.files.get(r.1))?)))
@@ -3562,12 +3562,15 @@ impl PiccoApp {
         };
         let p = crate::theme::palette(ui);
         let frame = crate::theme::stage_frame(&p).inner_margin(egui::Margin::symmetric(16, 8));
-        let viewer = &self.viewer;
+        let editing = self.viewer.is_editing(&file);
+        let viewer = &mut self.viewer;
         let info = self.show_info;
         let action = egui::Panel::top("viewer_header")
             .frame(frame)
-            .show_separator_line(false)
-            .show(ui, |ui| viewer.header(ui, &file, &back, info, delete))
+            .show_separator_line(editing)
+            .show(ui, |ui| {
+                if editing { viewer.edit_header(ui, &file) } else { viewer.header(ui, &file, &back, info, delete) }
+            })
             .inner;
         self.viewer_action(ui.ctx(), action, at, 0);
     }
