@@ -97,7 +97,6 @@ pub fn accent() -> Accent {
 
 /// Colours of one theme.
 #[derive(Clone, Copy, Debug)]
-#[allow(dead_code)] // filled in as the screens move to the new design
 pub struct Palette {
     pub dark: bool,
     /// Behind the photos in the library.

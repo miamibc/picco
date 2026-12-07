@@ -11,59 +11,47 @@ use eframe::egui;
 /// The font family the icons are in.
 pub const FAMILY: &str = "icons";
 
-// The icons of the whole design; screens still to come take up the rest.
-#[allow(dead_code)]
+// The icons Picco draws.
 #[rustfmt::skip]
 mod list {
 pub const ALBUM: char = '\u{E05E}'; // book
 pub const ADD_TO_ALBUM: char = '\u{E3F3}'; // book-plus
 pub const ARROW_LEFT: char = '\u{E048}'; // arrow-left
-pub const CALENDAR: char = '\u{E063}'; // calendar
 pub const CHECK: char = '\u{E06C}'; // check
 pub const CHEVRON_DOWN: char = '\u{E06D}'; // chevron-down
 pub const CHEVRON_LEFT: char = '\u{E06E}'; // chevron-left
 pub const CHEVRON_RIGHT: char = '\u{E06F}'; // chevron-right
 pub const CLOCK: char = '\u{E087}'; // clock
-pub const COLLAGE: char = '\u{E1C1}'; // layout-dashboard
 pub const COMPARE: char = '\u{E098}'; // columns-2
 pub const CONTRAST: char = '\u{E09D}'; // contrast
 pub const COPY: char = '\u{E09E}'; // copy
 pub const CROP: char = '\u{E0AB}'; // crop
 pub const EDIT: char = '\u{E29A}'; // sliders-horizontal
 pub const EXPORT: char = '\u{E155}'; // share
-pub const EXTERNAL: char = '\u{E0B9}'; // external-link
 pub const EYE: char = '\u{E0BA}'; // eye
 pub const FOLDER: char = '\u{E0D7}'; // folder
 pub const FOLDER_OPEN: char = '\u{E247}'; // folder-open
 pub const FULL_SCREEN: char = '\u{E112}'; // maximize
 pub const GRID: char = '\u{E0FF}'; // layout-grid
-pub const HELP: char = '\u{E082}'; // circle-help
-pub const HIDDEN: char = '\u{E0BB}'; // eye-off
 pub const IMAGE: char = '\u{E0F6}'; // image
-pub const IMAGES: char = '\u{E5C4}'; // images
 pub const INFO: char = '\u{E0F9}'; // info
 pub const LIST_FILTER: char = '\u{E460}'; // list-filter
 pub const LUCKY: char = '\u{E357}'; // wand-sparkles
 pub const MAP_PIN: char = '\u{E111}'; // map-pin
 pub const MENU: char = '\u{E115}'; // menu
 pub const MORE: char = '\u{E0B6}'; // ellipsis
-pub const MOVIE: char = '\u{E0D0}'; // film
 pub const PALETTE: char = '\u{E1DD}'; // palette
 pub const PAUSE: char = '\u{E12E}'; // pause
 pub const PENCIL: char = '\u{E1F9}'; // pencil
 pub const PLAY: char = '\u{E13C}'; // play
 pub const PLUS: char = '\u{E13D}'; // plus
 pub const REDO: char = '\u{E2A0}'; // redo-2
-pub const REFRESH: char = '\u{E145}'; // refresh-cw
 pub const ROTATE_LEFT: char = '\u{E148}'; // rotate-ccw
 pub const ROTATE_RIGHT: char = '\u{E149}'; // rotate-cw
 pub const SEARCH: char = '\u{E151}'; // search
-pub const SETTINGS: char = '\u{E154}'; // settings
 pub const SQUARE: char = '\u{E167}'; // square
 pub const STAR: char = '\u{E176}'; // star
 pub const STRAIGHTEN: char = '\u{E14B}'; // ruler
-pub const TAG: char = '\u{E17F}'; // tag
-pub const TRASH: char = '\u{E18E}'; // trash-2
 pub const TRAY: char = '\u{E0F7}'; // inbox
 pub const UNDO: char = '\u{E2A1}'; // undo-2
 pub const VIDEO: char = '\u{E1A5}'; // video
