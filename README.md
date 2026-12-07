@@ -235,7 +235,7 @@ tests), `make testdata` (a test library in `testdata/library`, see
 - **Original** at the bottom (or the **\\** key): while the button is held, you
   see the photo without edits — handy for comparing before and after.
 - **Undo** (**Ctrl+Z**) removes the last edit, **Redo** (**Ctrl+Y** or
-  **Ctrl+Shift+Z**) brings it back. After **Undo All Edits**, Redo brings the
+  **Ctrl+Shift+Z**) brings it back. After **Undo All**, Redo brings the
   edits back one by one. A new edit clears the Redo history.
 - **Home/End** — the first and the last photo. **F** or **F11** (or the full-screen button) —
   full screen: only the photo, no menu or panels; arrows, wheel and zoom work,
@@ -335,8 +335,8 @@ center of focal effects is dragged or set with a click, their circle is pulled
 to size, and a graduated tint has a solid line where the tint is full and a
 dashed one where it ends. While a slider moves, the picture follows it on a
 smaller copy, so even a long stack of edits keeps up. **Enter** applies,
-**Esc** cancels. **Undo** removes the last edit, **Undo All Edits** removes
-them all.
+**Esc** cancels. Under the tab, **Applied** shows the edits made as chips;
+**Undo** removes the last edit, **Undo All** removes them all.
 
 Edits are stored in `.picasa.ini`; the file itself does not change. To write
 them into the file, use **File → Save** (the original is kept in

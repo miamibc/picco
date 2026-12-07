@@ -624,9 +624,9 @@ fn undo_and_redo_edits() {
     harness.step();
     assert_eq!(filters(&fixture).as_deref(), Some("filters=bw=1;sepia=1;"));
 
-    harness.get_by_label("Undo All Edits").scroll_to_me();
+    harness.get_by_label("Undo All").scroll_to_me();
     harness.run_steps(8);
-    harness.get_by_label("Undo All Edits").click();
+    harness.get_by_label("Undo All").click();
     harness.step();
     assert_eq!(filters(&fixture), None);
     harness.step(); // Redo is enabled from the next frame on
@@ -662,9 +662,14 @@ fn editing_is_a_screen_of_its_own() {
     assert!(harness.query_by_label("a.png").is_none(), "no filmstrip");
     assert!(harness.query_by_label("Next (Right arrow; End for the last)").is_none());
     harness.get_by_label("b.png   ·   No edits");
+    harness.get_by_label("No edits. The photo is fine as it is.");
+    assert!(harness.query_by_label("Undo All").is_none(), "nothing to undo");
     harness.get_by_label("Auto Contrast").click();
     harness.run_steps(2);
     harness.get_by_label_contains("Edits: 1 · file unchanged");
+    // The edits made, as chips.
+    harness.get_by_label("Applied: Auto Contrast");
+    harness.get_by_label("Undo All");
     screenshot(&mut harness, "edit-screen");
     harness.get_by_label("Undo").click();
     harness.run_steps(2);
@@ -1887,12 +1892,12 @@ fn edit_panel_writes_filters_and_renders_them() {
     harness.step();
     assert!(fixture.ini().contains("finetune2"), "{}", fixture.ini());
 
-    harness.get_by_label("Undo All Edits").scroll_to_me();
+    harness.get_by_label("Undo All").scroll_to_me();
     harness.run_steps(8);
     harness.get_by_label("Undo").click();
     harness.step();
     assert!(fixture.ini().contains("filters=bw=1;\r\n"), "{}", fixture.ini());
-    harness.get_by_label("Undo All Edits").click();
+    harness.get_by_label("Undo All").click();
     harness.step();
     assert!(!fixture.ini().contains("filters="), "{}", fixture.ini());
     assert!(fixture.ini().contains("backuphash=4242"), "{}", fixture.ini());

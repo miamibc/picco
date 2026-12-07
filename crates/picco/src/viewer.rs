@@ -1139,26 +1139,57 @@ impl Viewer {
             }
         }
 
-        ui.separator();
+        // The edits made, as chips under a line.
+        let p = crate::theme::palette(ui);
+        ui.add_space(6.0);
+        let (line, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), egui::Sense::hover());
+        ui.painter().hline(line.x_range(), line.center().y, egui::Stroke::new(1.0, p.line));
+        ui.add_space(10.0);
         let count = stack.0.len();
-        let hidden = stack
-            .0
-            .iter()
-            .filter(|f| !adjust::is_supported(&f.id) && !matches!(f.id.as_str(), "moviestart" | "movieend"));
-        let hidden = hidden.count();
-        if count == 0 {
-            ui.label(tr!("No edits yet. The photo is perfect, apparently."));
+        let not_edits = |f: &&Filter| matches!(f.id.as_str(), "moviestart" | "movieend");
+        let hidden = stack.0.iter().filter(|f| !adjust::is_supported(&f.id) && !not_edits(f)).count();
+        let names: Vec<String> =
+            stack.0.iter().filter(|f| adjust::is_supported(&f.id)).map(|f| edit_name(&f.id)).collect();
+        let mut history = None;
+        ui.horizontal(|ui| {
+            let title = egui::RichText::new(tr!("Applied").to_uppercase())
+                .font(crate::theme::weight(crate::theme::SEMIBOLD, 11.0))
+                .extra_letter_spacing(0.7)
+                .color(p.text_faint);
+            let spoken = if names.is_empty() {
+                tr!("Applied").to_owned()
+            } else {
+                format!("{}: {}", tr!("Applied"), names.join(", "))
+            };
+            ui.label(title).widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &spoken));
+            if count > 0 {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let words = egui::RichText::new(tr!("Undo All")).size(12.0).color(p.text_soft);
+                    if ui.add(egui::Button::new(words).frame_when_inactive(false)).clicked() {
+                        // Redo brings them back one by one, oldest first.
+                        self.redo.extend(committed.0.iter().rev().cloned());
+                        self.draft = None;
+                        history = Some(ViewerAction::SetFilters(FilterStack::default()));
+                    }
+                });
+            }
+        });
+        ui.add_space(4.0);
+        if names.is_empty() && hidden == 0 {
+            ui.label(egui::RichText::new(tr!("No edits. The photo is fine as it is.")).size(12.0).color(p.text_faint));
         }
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
+            for name in &names {
+                let words = ui.painter().layout_no_wrap(name.clone(), egui::FontId::proportional(12.0), p.text);
+                let (chip, _) = ui.allocate_exact_size(egui::vec2(words.size().x + 20.0, 26.0), egui::Sense::hover());
+                ui.painter().rect_filled(chip, 13.0, p.hover);
+                ui.painter().galley(chip.center() - words.size() / 2.0, words, p.text);
+            }
+        });
         if hidden > 0 {
             ui.label(egui::RichText::new(tr!("{n} not shown yet (kept in the file)", n = hidden)).weak())
                 .on_hover_text(tr!("Picco keeps edits it cannot draw yet, so Picasa still sees them."));
-        }
-        let mut history = None;
-        if ui.add_enabled(count > 0, egui::Button::new(tr!("Undo All Edits"))).clicked() {
-            // Redo brings them back one by one, oldest first.
-            self.redo.extend(committed.0.iter().rev().cloned());
-            self.draft = None;
-            history = Some(ViewerAction::SetFilters(FilterStack::default()));
         }
 
         if history.is_some() {
@@ -1949,4 +1980,20 @@ fn effect_tile(ui: &mut egui::Ui, preview: Option<&egui::TextureHandle>, label: 
     ui.painter().galley(egui::pos2(rect.left(), square.bottom() + 6.0), words, p.text_soft);
     let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
     if cut { response.on_hover_text(label) } else { response }
+}
+
+/// What an edit is called on its chip.
+fn edit_name(id: &str) -> String {
+    let name = match id {
+        "crop64" => tr!("Crop"),
+        "tilt" => tr!("Straighten"),
+        "enhance" => tr!("I'm Feeling Lucky"),
+        "autolight" | "autocontrast" => tr!("Auto Contrast"),
+        "autocolor" => tr!("Auto Color"),
+        "finetune" | "finetune2" | "fill" => tr!("Tuning"),
+        "unsharp" => tr!("Sharpen"),
+        "sat" => tr!("Saturation"),
+        _ => effects::spec(id).map_or(id, |spec| crate::i18n::tr(spec.label)),
+    };
+    name.to_owned()
 }
