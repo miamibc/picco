@@ -3510,10 +3510,17 @@ impl PiccoApp {
                 .iter()
                 .filter_map(|&r| Some((r, self.folders.get(r.0).and_then(|f| f.files.get(r.1))?)))
                 .collect();
-            let picked = egui::Panel::top("filmstrip")
-                .frame(crate::theme::stage_frame(&crate::theme::palette(ui)))
+            let counter = viewer::counter((position, listing.len()));
+            let frame = crate::theme::stage_frame(&crate::theme::palette(ui)).inner_margin(egui::Margin {
+                left: 16,
+                right: 16,
+                top: 0,
+                bottom: 12,
+            });
+            let picked = egui::Panel::bottom("filmstrip")
+                .frame(frame)
                 .show_separator_line(false)
-                .show(ui, |ui| filmstrip::show(ui, &items, Some(at), &[], &mut self.thumbs, str::to_owned, None))
+                .show(ui, |ui| filmstrip::under_photo(ui, &items, at, &mut self.thumbs, &counter))
                 .inner;
             if let Some(filmstrip::Pick::Clicked(other) | filmstrip::Pick::DoubleClicked(other)) = picked {
                 self.current = Some(other);
@@ -3522,6 +3529,7 @@ impl PiccoApp {
             }
         }
         self.viewer.still = !self.animations;
+        self.viewer.counter_on_bar = !self.show_filmstrip;
         // Shown, stretched, until the photo is ready.
         self.viewer.placeholder = match file.kind {
             picco_core::media::MediaKind::Photo => match self.thumbs.get(&file.path, file.kind, &file.meta) {

@@ -3071,6 +3071,8 @@ fn filmstrip_stays_put_at_the_last_photos() {
     let mut harness = harness(&fixture.dir);
     wait_until(&mut harness, "the folder scan", |app| app.folder_count() == 1);
     harness.state_mut().open_file_named("f36.png");
+    // The thumbnails take their own shapes as they come.
+    wait_until(&mut harness, "the strip's thumbnails", |app| app.thumbnails_pending() == 0);
     harness.run_steps(3);
     for _ in 0..3 {
         harness.key_press(Key::ArrowRight);
@@ -3180,7 +3182,7 @@ fn stepping_stays_in_the_photos_folder_after_the_ribbon_scrolled_on() {
     harness.step();
     harness.key_press(Key::Enter);
     wait_until(&mut harness, "the photo to load", |app| app.is_viewing() && app.viewer_loaded());
-    harness.get_by_label("1 / 3");
+    harness.get_by_label("1 of 3");
     harness.key_press(Key::ArrowRight);
     harness.step();
     assert_eq!(harness.state().selected_file(), Some(1), "b.png, in the photo's own folder");

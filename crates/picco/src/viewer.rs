@@ -222,6 +222,9 @@ pub struct Viewer {
     photo_area: Option<egui::Rect>,
     /// The whole stage, the floating bar's too, last frame.
     stage: Option<egui::Rect>,
+    /// Where in the listing the photo is, on the bar; the filmstrip shows
+    /// it when it is there.
+    pub counter_on_bar: bool,
     /// How wide the floating bar is with its words; narrower than that,
     /// some go.
     bar_width: f32,
@@ -552,8 +555,8 @@ impl Viewer {
             action = Some(ViewerAction::Slideshow);
         }
         divider(ui);
-        if !compact {
-            ui.label(egui::RichText::new(format!("{} / {}", position.0 + 1, position.1)).color(p.text_soft));
+        if !compact && self.counter_on_bar {
+            ui.label(egui::RichText::new(counter(position)).color(p.text_soft));
             ui.add_space(6.0);
         }
         if file.kind != MediaKind::Video && self.tool.is_none() {
@@ -580,14 +583,25 @@ impl Viewer {
         action
     }
 
-    /// The caption under the photo, saved on Enter or when it loses focus.
+    /// The caption under the photo, saved on Enter or when it loses focus;
+    /// see-through until it is clicked into.
     fn caption_field(&mut self, ui: &mut egui::Ui, file: &MediaFile) -> Option<ViewerAction> {
         let mut action = None;
+        let p = crate::theme::palette(ui);
+        let id = ui.scope_id().with("caption");
+        let focused = ui.memory(|m| m.has_focus(id));
         ui.vertical_centered(|ui| {
+            let visuals = ui.visuals_mut();
+            visuals.widgets.inactive.bg_stroke = egui::Stroke::NONE;
+            visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1.0, p.float_line);
+            visuals.selection.stroke = egui::Stroke::new(1.0, p.float_line);
             let edit = ui.add(
                 egui::TextEdit::singleline(&mut self.caption)
+                    .id(id)
                     .hint_text(tr!("Add a caption. Future you will thank you."))
                     .align(egui::Align2::CENTER_CENTER)
+                    .background_color(if focused { p.field } else { egui::Color32::TRANSPARENT })
+                    .margin(egui::Margin::symmetric(12, 8))
                     .desired_width(ui.available_width().min(560.0)),
             );
             let committed = edit.lost_focus() || (edit.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
@@ -1686,4 +1700,9 @@ fn from_player(action: PlayerAction) -> ViewerAction {
         PlayerAction::Error(message) => ViewerAction::Status(message),
         PlayerAction::Close => ViewerAction::Close,
     }
+}
+
+/// Which photo of how many, as "3 of 14".
+pub fn counter((position, count): (usize, usize)) -> String {
+    tr!("{n} of {count}", n = position + 1, count = count)
 }

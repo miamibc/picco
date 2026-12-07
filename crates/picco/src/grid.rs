@@ -355,7 +355,7 @@ impl Anchor {
 
 /// Width to height of a photo's tile: its thumbnail's, once drawn; till then
 /// a usual shape.
-fn aspect(thumbs: &ThumbCache, file: &MediaFile) -> f32 {
+pub fn aspect(thumbs: &ThumbCache, file: &MediaFile) -> f32 {
     thumbs.aspect(&file.path).unwrap_or(if file.kind == MediaKind::Video { 16.0 / 9.0 } else { 1.5 })
 }
 
@@ -1077,7 +1077,7 @@ fn paint_marks(
 
 /// The part of a picture `image` big that covers a frame `frame` big
 /// without stretching: its middle, cut at the sides or top and bottom.
-fn cover_uv(image: egui::Vec2, frame: egui::Vec2) -> egui::Rect {
+pub fn cover_uv(image: egui::Vec2, frame: egui::Vec2) -> egui::Rect {
     let (picture, wanted) = (image.x / image.y.max(1.0), frame.x / frame.y.max(1.0));
     if picture > wanted {
         let part = wanted / picture;

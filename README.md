@@ -214,9 +214,11 @@ tests), `make testdata` (a test library in `testdata/library`, see
   clicked in the next one makes that one current.
 - On the right are the thumbnails. Double click or **Enter** opens a photo;
   double click on the open photo (or **Esc**) returns to the library.
-- Above the open photo is a filmstrip of the neighbouring shots; clicking a
-  thumbnail opens it. The filmstrip can be hidden: **View → Filmstrip**. The
-  bar below the photo takes more rows where the window is narrow.
+- At the bottom of the viewer is a filmstrip of the neighbouring shots, each in
+  its own shape, with "3 of 14" before it; clicking a thumbnail opens it. The
+  filmstrip can be hidden: **View → Filmstrip**, then the count moves to the
+  bar over the photo. The caption field above it shows only its hint until
+  clicked into.
 - The mouse wheel over a photo flips through the shots, **Ctrl+wheel** (or a
   pinch on a touchpad) zooms around the pointer. At the bottom is a switch of
   three: **Fit** (the whole photo in the window), **1:1** (one photo pixel per
