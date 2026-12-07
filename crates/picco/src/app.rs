@@ -4060,7 +4060,7 @@ impl PiccoApp {
                 egui::Frame::new().inner_margin(egui::Margin::symmetric(6, 10)).show(ui, |ui| {
                     ui.vertical_centered(|ui| {
                         ui.strong(tr!("Version {version}", version = env!("PICCO_VERSION")));
-                        ui.label(tr!("No cloud. No uploads. Your photos stay exactly where you left them."));
+                        ui.label(tr!("A small, local photo organizer in the spirit of Picasa 3"));
                         ui.label(egui::RichText::new(picco_core::geo::CREDITS).weak());
                     });
                 });
