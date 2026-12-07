@@ -262,6 +262,42 @@ fn a_photo_opened_with_picco_shows_at_once_and_its_folder_is_not_kept() {
 }
 
 #[test]
+fn a_later_start_hands_its_photos_and_folders_to_picco() {
+    let fixture = Fixture::new("hand-over");
+    let elsewhere = fixture.dir.with_file_name(format!("picco-ui-hand-over-desktop-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&elsewhere);
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    for name in ["x.png", "y.png"] {
+        RgbImage::from_pixel(60, 40, Rgb([90, 90, 90])).save(elsewhere.join(name)).unwrap();
+    }
+    let mut harness = harness(&fixture.dir);
+    let (tx, rx) = std::sync::mpsc::channel();
+    harness.state_mut().listen(rx);
+    wait_until(&mut harness, "the folder scan", |app| app.folder_count() == 1);
+
+    // A photo in the library opens in the viewer.
+    tx.send(vec![fixture.dir.join("c.png")]).unwrap();
+    harness.run_steps(2);
+    assert!(harness.state().is_viewing());
+    assert_eq!(harness.state().selected_names(), ["c.png"]);
+
+    // So does one elsewhere, with its folder for this run only.
+    tx.send(vec![elsewhere.join("y.png")]).unwrap();
+    harness.run_steps(2);
+    assert_eq!(harness.state().selected_names(), ["y.png"]);
+    wait_until(&mut harness, "the folder scan", |app| app.folder_count() == 2);
+    assert!(harness.state().is_viewing(), "the scan leaves the photo on screen");
+    assert_eq!(harness.state().selected_names(), ["y.png"]);
+    assert_eq!(harness.state().watched_count(), 1, "the folder is not kept");
+
+    // A folder is added to the library.
+    tx.send(vec![elsewhere.clone()]).unwrap();
+    harness.run_steps(2);
+    assert_eq!(harness.state().watched_count(), 2);
+    let _ = std::fs::remove_dir_all(&elsewhere);
+}
+
+#[test]
 fn star_rotate_and_caption_are_saved_to_ini() {
     let fixture = Fixture::new("viewer");
     let mut harness = harness(&fixture.dir);

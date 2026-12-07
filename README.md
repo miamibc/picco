@@ -164,6 +164,9 @@ tests), `make testdata` (a test library in `testdata/library`, see
   until Picco closes (without the folders inside it) and is not kept;
   **Add to Picco** at the top of the folder keeps it. On macOS the Finder does
   not hand photos over to Picco yet.
+- Picco runs once. If it is already open, starting it again hands the photos
+  and folders over to the open window, which shows them and comes to the front;
+  no second window opens.
 - While photos are selected, a bar floats at the bottom of the grid: how many
   are selected, **Star**, **Add to Album**, **Export…**, **Slideshow** (of just
   the selected photos), **⋯** — rotate, collage, movie, to the trash — and

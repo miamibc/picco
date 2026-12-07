@@ -97,6 +97,8 @@ pub struct PiccoApp {
     /// that are not in the library: shown this run, without the folders in
     /// them, and not kept.
     visiting: Vec<PathBuf>,
+    /// Photos and folders handed over by later starts of Picco.
+    asked: Option<std::sync::mpsc::Receiver<Vec<PathBuf>>>,
     folders: Vec<Folder>,
     source: Option<Source>,
     /// The photo the keyboard and the viewer work on.
@@ -255,6 +257,7 @@ impl PiccoApp {
         let mut app = Self {
             rules: FolderRules { watched, excluded },
             visiting: Vec::new(),
+            asked: None,
             folders: Vec::new(),
             source: None,
             current: None,
@@ -378,9 +381,9 @@ impl PiccoApp {
     }
 
     /// Photos given on the command line ("Open with Picco"): the first one
-    /// opens in the viewer at once, read with its folder before the scan of
-    /// the whole library is done. Folders not in the library are shown for
-    /// this run only.
+    /// opens in the viewer at once, read with its folder if the library does
+    /// not have it yet (it may still be being scanned). Folders not in the
+    /// library are shown for this run only.
     pub fn open_files(&mut self, ctx: &egui::Context, files: Vec<PathBuf>) {
         let files: Vec<PathBuf> = files
             .into_iter()
@@ -388,22 +391,69 @@ impl PiccoApp {
             .filter(|file| picco_core::media::MediaKind::of(file).is_some())
             .collect();
         let Some(first) = files.first() else { return };
+        let mut rescan = false;
         for dir in files.iter().filter_map(|file| file.parent()) {
             if !self.rules.state(dir).in_library() && !self.visiting.iter().any(|v| v == dir) {
                 self.visiting.push(dir.to_path_buf());
+                rescan = true;
             }
         }
-        if let Some(folder) = first.parent().and_then(library::scan_one)
-            && let Some(index) = folder.files.iter().position(|f| &f.path == first)
-        {
-            self.folders = vec![folder];
-            self.source = Some(Source::Folder(0));
-            self.current = Some((0, index));
-            self.selection = BTreeSet::from([(0, index)]);
+        let known = self
+            .folders
+            .iter()
+            .enumerate()
+            .find_map(|(fi, folder)| folder.files.iter().position(|f| &f.path == first).map(|i| (fi, i)));
+        // Not among the folders on hand: read on its own and put after them
+        // until the scan brings it in its place.
+        let at = known.or_else(|| {
+            let folder = first.parent().and_then(library::scan_one)?;
+            let index = folder.files.iter().position(|f| &f.path == first)?;
+            self.folders.push(folder);
+            rescan = true;
+            Some((self.folders.len() - 1, index))
+        });
+        if let Some(at) = at {
+            if matches!(self.view, View::Slideshow(_)) {
+                self.slideshow = None;
+                self.slideshow_only.clear();
+                ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
+            }
+            self.search.clear();
+            self.source = Some(Source::Folder(at.0));
+            self.ribbon_jump = self.source.clone();
+            self.current = Some(at);
+            self.selection = BTreeSet::from([at]);
             self.view = View::Photo;
             self.last_folder = None;
         }
-        self.rescan(ctx);
+        if rescan {
+            self.rescan(ctx);
+        }
+    }
+
+    /// Takes what later starts of Picco hand over (see `single`).
+    pub fn listen(&mut self, asked: std::sync::mpsc::Receiver<Vec<PathBuf>>) {
+        self.asked = Some(asked);
+    }
+
+    /// Does what a later start of Picco was asked to: adds the folders,
+    /// opens the photos, and brings the window to the front.
+    fn take_asked(&mut self, ctx: &egui::Context) {
+        let asked: Vec<Vec<PathBuf>> = self.asked.as_ref().map(|rx| rx.try_iter().collect()).unwrap_or_default();
+        for paths in asked {
+            let (files, folders): (Vec<PathBuf>, Vec<PathBuf>) = paths.into_iter().partition(|p| p.is_file());
+            for folder in folders.into_iter().filter(|f| f.is_dir()) {
+                if !self.rules.state(&folder).in_library() {
+                    self.watch_folder(ctx, folder);
+                }
+            }
+            if !files.is_empty() {
+                self.viewer.stop_editing();
+            }
+            self.open_files(ctx, files);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+        }
     }
 
     /// Puts a folder shown only for this run into the library for good.
@@ -4704,6 +4754,7 @@ impl PiccoApp {
 impl eframe::App for PiccoApp {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll_scan();
+        self.take_asked(ctx);
         self.poll_export();
         self.poll_duplicates();
         self.poll_folder_picker(ctx);

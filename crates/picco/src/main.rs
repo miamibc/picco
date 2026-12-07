@@ -13,6 +13,7 @@ mod info;
 mod logo;
 mod nav;
 mod player;
+mod single;
 mod slideshow;
 mod star;
 mod system_theme;
@@ -30,8 +31,15 @@ fn main() -> eframe::Result {
     // Folders given on the command line are watched in addition to saved
     // ones. A photo given there ("Open with Picco") opens in the viewer; its
     // folder is shown, but not kept, unless it is in the library already.
-    let (files, extra_folders): (Vec<PathBuf>, Vec<PathBuf>) =
-        std::env::args_os().skip(1).map(PathBuf::from).partition(|path| path.is_file());
+    let args: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
+    // One Picco at a time: a later start hands its photos and folders to
+    // the Picco that runs and quits.
+    let first = match single::start() {
+        single::Start::First(first) => Some(first),
+        single::Start::Second(inbox) if single::hand_over(&inbox, &args) => return Ok(()),
+        _ => None,
+    };
+    let (files, extra_folders): (Vec<PathBuf>, Vec<PathBuf>) = args.into_iter().partition(|path| path.is_file());
 
     // The window comes back at the size it was closed at.
     let settings = picco_core::config::load_settings();
@@ -55,6 +63,9 @@ fn main() -> eframe::Result {
             let watched = app::PiccoApp::startup_folders(extra_folders);
             let mut app = app::PiccoApp::new(&cc.egui_ctx, watched, true);
             app.open_files(&cc.egui_ctx, files);
+            if let Some(first) = first {
+                app.listen(first.listen(cc.egui_ctx.clone()));
+            }
             Ok(Box::new(app))
         }),
     )

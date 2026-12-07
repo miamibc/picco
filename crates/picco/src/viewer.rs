@@ -1906,6 +1906,13 @@ impl Viewer {
         }
     }
 
+    /// Back from editing to viewing, a tool given up.
+    pub fn stop_editing(&mut self) {
+        self.editing = false;
+        self.tool = None;
+        self.draft = None;
+    }
+
     /// Whether the photo is being edited: the edit panel instead of the
     /// filmstrip and the caption. Never a video.
     pub fn is_editing(&self, file: &MediaFile) -> bool {
