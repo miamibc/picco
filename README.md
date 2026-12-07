@@ -315,9 +315,9 @@ percent); in a narrow window only icons stay. Under it is the caption field
 
 The **Edit** button opens editing, a screen of its own: at the top are **←
 Back to Viewer** (**Esc** too), the file's name with how many edits it has,
-**Undo** and **Redo**; on the right is the editing panel:
+**Undo** and **Redo**; on the right is the editing panel with three tabs:
 
-- **Basic Fixes**: Crop (a frame you draw, move and pull by its edges and
+- **Basic**, tiles two in a row: Crop (a frame you draw, move and pull by its edges and
   corners; the proportions of Picasa 3 — print sizes, 4:3, 16:10, 16:9, 5:3, as
   shot, as the screen — and the last one picked stays for the next photo),
   Straighten (level the horizon), I'm Feeling Lucky, Auto Contrast, Auto Color.

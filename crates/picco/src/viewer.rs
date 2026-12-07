@@ -138,6 +138,15 @@ type KeptRenders = Arc<Mutex<[Vec<KeptRender>; 2]>>;
 /// How many pictures are kept for each copy.
 const KEPT: usize = 4;
 
+/// The tabs of the edit panel.
+#[derive(Default, Clone, Copy, PartialEq)]
+enum EditTab {
+    #[default]
+    Basic,
+    Tuning,
+    Effects,
+}
+
 /// How the photo is zoomed; the user picks it, and it stays from photo to photo.
 #[derive(Default, Clone, Copy, PartialEq)]
 enum ZoomMode {
@@ -181,6 +190,8 @@ pub struct Viewer {
     /// Uncommitted edits while a slider is being dragged.
     draft: Option<(PathBuf, FilterStack)>,
     editing: bool,
+    /// The edit panel's tab, kept from photo to photo.
+    edit_tab: EditTab,
     /// The open Crop or Straighten tool and the file it belongs to.
     tool: Option<(PathBuf, Tool)>,
     player: Player,
@@ -355,15 +366,13 @@ impl Viewer {
         }
         self.player.stop();
         if !self.full_screen && self.is_editing(file) {
-            let frame = crate::theme::panel_frame(&crate::theme::palette(ui));
+            let frame = crate::theme::panel_frame(&crate::theme::palette(ui)).inner_margin(14);
             egui::Panel::right("edit_panel").resizable(false).exact_size(EDIT_PANEL_WIDTH).frame(frame).show(
                 ui,
                 |ui| {
-                    egui::ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| {
-                        if let Some(a) = self.edit_panel(ui, file) {
-                            action = Some(a);
-                        }
-                    });
+                    if let Some(a) = self.edit_panel(ui, file) {
+                        action = Some(a);
+                    }
                 },
             );
         }
@@ -936,100 +945,154 @@ impl Viewer {
         if let Some(tool_action) = tool_action {
             return tool_action.and_then(|a| self.finish_tool(a, file));
         }
+        self.edit_tabs(ui);
+        ui.add_space(4.0);
+        egui::ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| self.edit_body(ui, file)).inner
+    }
 
+    /// Basic, Tuning and Effects, one switch of three across the panel.
+    fn edit_tabs(&mut self, ui: &mut egui::Ui) {
+        let p = crate::theme::palette(ui);
+        let frame =
+            egui::Frame::new().fill(p.field).stroke(egui::Stroke::new(1.0, p.line)).corner_radius(9).inner_margin(3);
+        frame.show(ui, |ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            let width = (ui.available_width() - 4.0) / 3.0;
+            ui.horizontal(|ui| {
+                for (tab, label) in [
+                    (EditTab::Basic, tr!("Basic")),
+                    (EditTab::Tuning, tr!("Tuning")),
+                    (EditTab::Effects, tr!("Effects")),
+                ] {
+                    let on = self.edit_tab == tab;
+                    let words = egui::RichText::new(label)
+                        .font(crate::theme::weight(crate::theme::MEDIUM, 13.0))
+                        .color(if on { p.text } else { p.text_soft });
+                    let button = egui::Button::new(words)
+                        .fill(if on { p.picked } else { egui::Color32::TRANSPARENT })
+                        .stroke(egui::Stroke::NONE)
+                        .corner_radius(6)
+                        .min_size(egui::vec2(width, 30.0));
+                    let response = ui.add(button);
+                    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, on, label));
+                    if response.clicked() {
+                        self.edit_tab = tab;
+                    }
+                }
+            });
+        });
+    }
+
+    /// What the tab holds, then the edits made.
+    fn edit_body(&mut self, ui: &mut egui::Ui, file: &MediaFile) -> Option<ViewerAction> {
         let committed = file.meta.filters.clone();
         let mut stack = self.draft.as_ref().map_or_else(|| committed.clone(), |(_, s)| s.clone());
         let mut commit = false;
 
-        ui.heading(tr!("Basic Fixes"));
-        ui.horizontal_wrapped(|ui| {
-            if ui.button(tr!("Crop")).clicked() {
-                self.draft = None;
-                self.tool = Some((file.path.clone(), Tool::Crop(CropTool::new(self.crop_shape))));
-            }
-            if ui.button(tr!("Straighten")).clicked() {
-                self.draft = None;
-                self.tool = Some((file.path.clone(), Tool::Straighten { amount: 0.0 }));
-            }
-            for (label, id) in [
-                (tr!("I'm Feeling Lucky"), "enhance"),
-                (tr!("Auto Contrast"), "autolight"),
-                (tr!("Auto Color"), "autocolor"),
-            ] {
-                if ui.button(label).clicked() {
-                    stack.0.push(Filter::effect(id, []));
-                    commit = true;
-                }
-            }
-        });
-
-        ui.separator();
-        ui.heading(tr!("Tuning"));
-        // The sliders edit the newest Tuning edit while it is on top of the
-        // stack; after any other edit they start a new one, as Picasa does.
-        let on_top = stack.0.last().is_some_and(|f| f.id == "finetune2");
-        let current = stack.0.last().filter(|_| on_top);
-        let mut values = [0usize, 1, 2, 4].map(|i| current.and_then(|f| f.float(i)).unwrap_or(0.0));
-        let neutral = current.and_then(|f| f.color(3)).unwrap_or(0);
-        let mut changed = false;
-        for (value, (label, range)) in values.iter_mut().zip([
-            (tr!("Fill Light"), 0.0..=1.0),
-            (tr!("Highlights"), 0.0..=0.48),
-            (tr!("Shadows"), 0.0..=0.48),
-            (tr!("Color Temperature"), -1.0..=1.0),
-        ]) {
-            let response = ui.add(egui::Slider::new(value, range).text(label).show_value(false));
-            changed |= response.changed();
-            // Save when a drag ends, or right away for keyboard and accessibility changes.
-            commit |= response.drag_stopped() || (response.changed() && !response.dragged());
-        }
-        if changed {
-            let [fill, highlights, shadows, temperature] = values;
-            let tuning = Filter::effect(
-                "finetune2",
-                [
-                    Value::Float(fill),
-                    Value::Float(highlights),
-                    Value::Float(shadows),
-                    Value::Color(neutral),
-                    Value::Float(temperature),
-                ],
-            );
-            match stack.0.last_mut() {
-                Some(last) if on_top => *last = tuning,
-                _ => stack.0.push(tuning),
+        if self.edit_tab == EditTab::Basic {
+            let tiles = [
+                (icons::CROP, tr!("Crop"), ""),
+                (icons::STRAIGHTEN, tr!("Straighten"), ""),
+                (icons::LUCKY, tr!("I'm Feeling Lucky"), "enhance"),
+                (icons::CONTRAST, tr!("Auto Contrast"), "autolight"),
+                (icons::PALETTE, tr!("Auto Color"), "autocolor"),
+            ];
+            let width = (ui.available_width() - 8.0) / 2.0;
+            for pair in tiles.chunks(2) {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    for &(icon, label, id) in pair {
+                        if !tile(ui, icon, label, width).clicked() {
+                            continue;
+                        }
+                        match icon {
+                            icons::CROP => {
+                                self.draft = None;
+                                self.tool = Some((file.path.clone(), Tool::Crop(CropTool::new(self.crop_shape))));
+                            }
+                            icons::STRAIGHTEN => {
+                                self.draft = None;
+                                self.tool = Some((file.path.clone(), Tool::Straighten { amount: 0.0 }));
+                            }
+                            _ => {
+                                stack.0.push(Filter::effect(id, []));
+                                commit = true;
+                            }
+                        }
+                    }
+                });
+                ui.add_space(4.0);
             }
         }
 
-        ui.separator();
-        ui.heading(tr!("Effects"));
-        let mut open_effect = None;
-        ui.horizontal_wrapped(|ui| {
-            for spec in effects::SPECS.iter().filter(|s| s.group == Group::Picasa) {
-                if ui.button(crate::i18n::tr(spec.label)).clicked() {
-                    open_effect = Some(spec);
+        if self.edit_tab == EditTab::Tuning {
+            // The sliders edit the newest Tuning edit while it is on top of the
+            // stack; after any other edit they start a new one, as Picasa does.
+            let on_top = stack.0.last().is_some_and(|f| f.id == "finetune2");
+            let current = stack.0.last().filter(|_| on_top);
+            let mut values = [0usize, 1, 2, 4].map(|i| current.and_then(|f| f.float(i)).unwrap_or(0.0));
+            let neutral = current.and_then(|f| f.color(3)).unwrap_or(0);
+            let mut changed = false;
+            for (value, (label, range)) in values.iter_mut().zip([
+                (tr!("Fill Light"), 0.0..=1.0),
+                (tr!("Highlights"), 0.0..=0.48),
+                (tr!("Shadows"), 0.0..=0.48),
+                (tr!("Color Temperature"), -1.0..=1.0),
+            ]) {
+                let response = ui.add(egui::Slider::new(value, range).text(label).show_value(false));
+                changed |= response.changed();
+                // Save when a drag ends, or right away for keyboard and accessibility changes.
+                commit |= response.drag_stopped() || (response.changed() && !response.dragged());
+            }
+            if changed {
+                let [fill, highlights, shadows, temperature] = values;
+                let tuning = Filter::effect(
+                    "finetune2",
+                    [
+                        Value::Float(fill),
+                        Value::Float(highlights),
+                        Value::Float(shadows),
+                        Value::Color(neutral),
+                        Value::Float(temperature),
+                    ],
+                );
+                match stack.0.last_mut() {
+                    Some(last) if on_top => *last = tuning,
+                    _ => stack.0.push(tuning),
                 }
             }
-        });
-        egui::CollapsingHeader::new(tr!("Creative Kit")).default_open(false).show(ui, |ui| {
+        }
+
+        if self.edit_tab == EditTab::Effects {
+            let mut open_effect = None;
             ui.horizontal_wrapped(|ui| {
-                for spec in effects::SPECS.iter().filter(|s| s.group == Group::Creative && s.id != "ReanimatedEyeColor")
-                {
+                for spec in effects::SPECS.iter().filter(|s| s.group == Group::Picasa) {
                     if ui.button(crate::i18n::tr(spec.label)).clicked() {
                         open_effect = Some(spec);
                     }
                 }
             });
-        });
-        if let Some(spec) = open_effect {
-            if spec.params.is_empty() {
-                stack.0.push(effects::to_filter(spec, &[]));
-                commit = true;
-            } else {
-                self.draft = None;
-                self.tool =
-                    Some((file.path.clone(), Tool::Effect { spec, params: effects::defaults(spec), grab: None }));
-                return None;
+            egui::CollapsingHeader::new(tr!("Creative Kit")).default_open(false).show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    for spec in
+                        effects::SPECS.iter().filter(|s| s.group == Group::Creative && s.id != "ReanimatedEyeColor")
+                    {
+                        if ui.button(crate::i18n::tr(spec.label)).clicked() {
+                            open_effect = Some(spec);
+                        }
+                    }
+                });
+            });
+            if let Some(spec) = open_effect {
+                if spec.params.is_empty() {
+                    stack.0.push(effects::to_filter(spec, &[]));
+                    commit = true;
+                } else {
+                    self.draft = None;
+                    self.tool =
+                        Some((file.path.clone(), Tool::Effect { spec, params: effects::defaults(spec), grab: None }));
+                    return None;
+                }
             }
         }
 
@@ -1782,4 +1845,22 @@ fn title(ui: &mut egui::Ui, name: &str, below: &str, spoken: &str, file: &MediaF
     ui.painter().galley(at, below, p.text_soft);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, spoken));
     response.on_hover_text(file.path.display().to_string());
+}
+
+/// A tile of the Basic tab: its icon in a square, the words under it.
+fn tile(ui: &mut egui::Ui, icon: char, label: &str, width: f32) -> egui::Response {
+    let p = crate::theme::palette(ui);
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 78.0), egui::Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+    let hovered = response.hovered();
+    let painter = ui.painter();
+    let fill = if hovered { p.hover } else { p.field };
+    painter.rect(rect, 10.0, fill, egui::Stroke::new(1.0, p.line), egui::StrokeKind::Inside);
+    let mark = egui::Rect::from_min_size(rect.min + egui::vec2(12.0, 12.0), egui::vec2(30.0, 30.0));
+    painter.rect_filled(mark, 8.0, if hovered { p.picked } else { p.hover });
+    icons::paint(painter, mark.center(), icon, 17.0, p.accent);
+    let font = crate::theme::weight(crate::theme::MEDIUM, 13.0);
+    let words = painter.layout(label.to_owned(), font, p.text, rect.width() - 24.0);
+    painter.galley(egui::pos2(rect.left() + 12.0, mark.bottom() + 10.0), words, p.text);
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }

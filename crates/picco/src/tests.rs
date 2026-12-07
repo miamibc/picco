@@ -420,6 +420,12 @@ fn filmstrip_switches_photos() {
     assert!(harness.query_by_label("a.png").is_none(), "no strip, no thumbnails");
 }
 
+/// Switches the edit panel to the tab named `name`.
+fn edit_tab(harness: &mut Harness<'_, PiccoApp>, name: &str) {
+    harness.get_by_label(name).click();
+    harness.step();
+}
+
 /// Whether a thumbnail button shows as the current one.
 fn marked(harness: &Harness<'_, PiccoApp>, label: &str) -> bool {
     harness.get_by_label(label).accesskit_node().toggled() == Some(egui::accesskit::Toggled::True)
@@ -604,6 +610,7 @@ fn undo_and_redo_edits() {
         let ini = fixture.ini();
         ini.split("[a.png]").nth(1).and_then(|s| s.lines().find(|l| l.starts_with("filters=")).map(str::to_owned))
     };
+    edit_tab(&mut harness, "Effects");
     harness.get_by_label("B&W").click();
     harness.step();
     harness.get_by_label("Sepia").click();
@@ -1842,6 +1849,7 @@ fn edit_panel_writes_filters_and_renders_them() {
         assert!(n > 1000, "the green photo is on screen");
     }
 
+    edit_tab(&mut harness, "Effects");
     harness.get_by_label("B&W").click();
     harness.step();
     assert!(fixture.ini().contains("filters=bw=1;\r\n"), "{}", fixture.ini());
@@ -1854,6 +1862,7 @@ fn edit_panel_writes_filters_and_renders_them() {
 
     // Slider changes from the keyboard or accessibility are saved at once and
     // keep editing the same Tuning entry while it is on top of the stack.
+    edit_tab(&mut harness, "Tuning");
     harness.get_by_label("Fill Light").set_value_accesskit(0.5);
     harness.step();
     harness.get_by_label("Shadows").set_value_accesskit(0.1);
@@ -1945,9 +1954,11 @@ fn sliders_preview_on_a_smaller_copy_then_render_in_full() {
     // The working copy: 2560 wide, or the GPU's largest texture.
     assert!(full.x > 1280.0 && (full.x / full.y - 1.5).abs() < 0.01, "{full:?}");
     // A saved edit under the one tried out.
+    edit_tab(&mut harness, "Effects");
     harness.get_by_label("B&W").click();
     harness.step();
     wait_until(&mut harness, "the B&W render", |app| app.viewer_loaded());
+    edit_tab(&mut harness, "Tuning");
 
     // While the slider moves, the picture comes from the smaller copy but
     // is shown as big as the full one.
@@ -2108,6 +2119,7 @@ fn effect_tool_places_center_on_rotated_photo() {
     wait_until(&mut harness, "the rotated photo", |app| app.viewer_loaded());
 
     // One-click effects are added at once.
+    edit_tab(&mut harness, "Effects");
     harness.get_by_label("Sepia").click();
     harness.step();
     assert!(fixture.ini().contains("filters=sepia=1;\r\n"), "{}", fixture.ini());
@@ -2160,6 +2172,7 @@ fn graduated_tint_ends_are_dragged_on_the_photo() {
     harness.key_press(Key::Enter);
     harness.state_mut().open_edit_panel();
     wait_until(&mut harness, "the photo", |app| app.viewer_loaded());
+    edit_tab(&mut harness, "Effects");
     harness.get_by_label("Graduated Tint").click();
     harness.run_steps(4);
     // Full tint down to 0.375 of the height, gone from 0.625: the dashed end
