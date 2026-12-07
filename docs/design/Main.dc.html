@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Pico — библиотека</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#111318}
+a{color:#7dd3fc}a:hover{color:#bae6fd}
+button{font:inherit;color:inherit}
+input{font:inherit}
+.nav:hover{background:#1e2128}
+.ib:hover{background:#262a33}
+.tb:hover{background:#2c313b}
+.thumb .chk{opacity:0;transition:opacity .12s}
+.thumb:hover .chk{opacity:1}
+.thumb:focus-visible{outline:3px solid #7dd3fc !important}
+.search::placeholder{color:#8a92a0}
+</style>
+</helmet>
+<div style="width: 100%; height: 900px; display: flex; flex-direction: column; background: #111318; color: #e8eaee; font-family: Inter, system-ui, sans-serif; font-size: 13px; overflow: hidden">
+
+  <header style="flex: 0 0 auto; min-height: 56px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 8px 16px; box-sizing: border-box; background: #16181d; border-bottom: 1px solid #23262e">
+    <button type="button" class="ib" aria-label="Меню приложения" style="width: 36px; height: 36px; display: grid; place-items: center; border: 0; border-radius: 8px; background: transparent; cursor: pointer">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"></path></svg>
+    </button>
+    <div style="display: flex; align-items: center; gap: 10px; min-width: 0">
+      <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect width="26" height="26" rx="7" fill="#1e293b"></rect><circle cx="9" cy="10" r="3.2" fill="#f59e0b"></circle><circle cx="17" cy="10" r="3.2" fill="#0ea5e9"></circle><circle cx="13" cy="17" r="3.2" fill="#7c3aed"></circle></svg>
+      <span style="font-weight: 700; font-size: 15px; letter-spacing: -0.01em">Pico</span>
+      <span style="color: #4b5260" aria-hidden="true">/</span>
+      <span style="color: #a0a7b4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Папки</span>
+    </div>
+
+    <div style="flex: 1 1 320px; display: flex; justify-content: center; min-width: 240px">
+      <label style="flex: 0 1 460px; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 10px 0 12px; box-sizing: border-box; background: #1e2128; border: 1px solid #2a2e37; border-radius: 9px; color: #8a92a0">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+        <span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Поиск</span>
+        <input class="search" type="search" placeholder="Имя файла, папка, подпись, тег" style="flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: #e8eaee; font-size: 13px">
+        <span style="font-size: 11px; color: #8a92a0; border: 1px solid #2f343e; border-radius: 5px; padding: 1px 6px; white-space: nowrap">Ctrl F</span>
+      </label>
+    </div>
+
+    <div role="group" aria-label="Показывать" style="display: flex; padding: 3px; gap: 2px; background: #1e2128; border: 1px solid #2a2e37; border-radius: 9px">
+      <button type="button" aria-pressed="{{fAll.on}}" onClick="{{fAll.pick}}" style="height: 28px; padding: 0 12px; border: 0; border-radius: 6px; cursor: pointer; font-weight: 500; background: {{fAll.bg}}; color: {{fAll.fg}}">Все</button>
+      <button type="button" aria-pressed="{{fStar.on}}" onClick="{{fStar.pick}}" style="height: 28px; padding: 0 10px; display: flex; align-items: center; gap: 6px; border: 0; border-radius: 6px; cursor: pointer; font-weight: 500; background: {{fStar.bg}}; color: {{fStar.fg}}">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="#fbbf24" stroke="#fbbf24" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"></path></svg>
+        Избранные
+      </button>
+      <button type="button" aria-pressed="{{fVideo.on}}" onClick="{{fVideo.pick}}" style="height: 28px; padding: 0 10px; display: flex; align-items: center; gap: 6px; border: 0; border-radius: 6px; cursor: pointer; font-weight: 500; background: {{fVideo.bg}}; color: {{fVideo.fg}}">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="2"></rect><path d="m16 10 5-3v10l-5-3z"></path></svg>
+        Видео
+      </button>
+    </div>
+
+    <label style="display: flex; align-items: center; gap: 8px; color: #8a92a0">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1"></rect><rect x="13" y="4" width="7" height="7" rx="1"></rect><rect x="4" y="13" width="7" height="7" rx="1"></rect><rect x="13" y="13" width="7" height="7" rx="1"></rect></svg>
+      <span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Размер миниатюр</span>
+      <input type="range" min="96" max="240" step="4" value="{{size}}" onChange="{{onSize}}" style="width: 110px; accent-color: {{accent}}">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"></rect></svg>
+    </label>
+  </header>
+
+  <div style="flex: 1 1 0; min-height: 0; display: flex; flex-wrap: wrap">
+
+    <nav aria-label="Библиотека" style="flex: 1 1 232px; max-width: 264px; height: 100%; box-sizing: border-box; display: flex; flex-direction: column; background: #16181d; border-right: 1px solid #23262e">
+      <div style="flex: 1; overflow-y: auto; padding: 12px 10px; display: flex; flex-direction: column; gap: 18px">
+
+        <div style="display: flex; flex-direction: column; gap: 1px">
+          <button type="button" class="nav" style="display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 10px; border: 0; border-radius: 7px; background: transparent; cursor: pointer; text-align: left">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#a0a7b4" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"></rect><circle cx="9" cy="9" r="2"></circle><path d="m21 15-5-5L5 21"></path></svg>
+            <span style="flex: 1">Все фото</span><span style="color: #8a92a0; font-size: 12px">29</span>
+          </button>
+          <button type="button" class="nav" style="display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 10px; border: 0; border-radius: 7px; background: transparent; cursor: pointer; text-align: left">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#fbbf24" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"></path></svg>
+            <span style="flex: 1">Избранные</span><span style="color: #8a92a0; font-size: 12px">6</span>
+          </button>
+          <button type="button" class="nav" style="display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 10px; border: 0; border-radius: 7px; background: transparent; cursor: pointer; text-align: left">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#a0a7b4" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>
+            <span style="flex: 1">Хронология</span>
+          </button>
+          <button type="button" class="nav" style="display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 10px; border: 0; border-radius: 7px; background: transparent; cursor: pointer; text-align: left">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#a0a7b4" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-6.1-7-11a7 7 0 0 1 14 0c0 4.9-7 11-7 11z"></path><circle cx="12" cy="10" r="2.5"></circle></svg>
+            <span style="flex: 1">Места</span>
+          </button>
+        </div>
+
+        <div style="display: flex; flex-direction: column; gap: 1px">
+          <div style="display: flex; align-items: center; justify-content: space-between; padding: 0 6px 6px 10px">
+            <span style="font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #8a92a0">Альбомы</span>
+            <button type="button" class="ib" aria-label="Новый альбом" style="width: 24px; height: 24px; display: grid; place-items: center; border: 0; border-radius: 6px; background: transparent; color: #a0a7b4; cursor: pointer"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></button>
+          </div>
+          <button type="button" class="nav" style="display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 10px; border: 0; border-radius: 7px; background: transparent; cursor: pointer; text-align: left">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#a0a7b4" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"></rect><path d="M8 3v18"></path></svg>
+            <span style="flex: 1">Лучшее за год</span><span style="color: #8a92a0; font-size: 12px">8</span>
+          </button>
+          <button type="button" class="nav" style="display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 10px; border: 0; border-radius: 7px; background: transparent; cursor: pointer; text-align: left">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#a0a7b4" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"></rect><path d="M8 3v18"></path></svg>
+            <span style="flex: 1">Для печати</span><span style="color: #8a92a0; font-size: 12px">5</span>
+          </button>
+        </div>
+
+        <div style="display: flex; flex-direction: column; gap: 1px">
+          <div style="display: flex; align-items: center; justify-content: space-between; padding: 0 6px 6px 10px">
+            <span style="font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #8a92a0">Папки</span>
+            <button type="button" class="ib" aria-label="Вид и сортировка папок" style="width: 24px; height: 24px; display: grid; place-items: center; border: 0; border-radius: 6px; background: transparent; color: #a0a7b4; cursor: pointer"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M7 12h10M10 17h4"></path></svg></button>
+          </div>
+          <button type="button" class="nav" aria-current="true" style="display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 10px; border: 0; border-radius: 7px; background: #23303b; cursor: pointer; text-align: left">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="{{accent}}" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg>
+            <span style="flex: 1; font-weight: 500">Отпуск на Искье</span><span style="color: #a0a7b4; font-size: 12px">14</span>
+          </button>
+          <button type="button" class="nav" style="display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 10px; border: 0; border-radius: 7px; background: transparent; cursor: pointer; text-align: left">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#a0a7b4" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg>
+            <span style="flex: 1">Мастерская</span><span style="color: #8a92a0; font-size: 12px">9</span>
+          </button>
+          <button type="button" class="nav" style="display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 10px; border: 0; border-radius: 7px; background: transparent; cursor: pointer; text-align: left">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#a0a7b4" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg>
+            <span style="flex: 1">Иллюстрации</span><span style="color: #8a92a0; font-size: 12px">6</span>
+          </button>
+        </div>
+      </div>
+
+      <div style="flex: 0 0 auto; padding: 10px; border-top: 1px solid #23262e; display: flex; flex-direction: column; gap: 8px">
+        <button type="button" class="ib" style="display: flex; align-items: center; justify-content: center; gap: 8px; height: 36px; border: 1px dashed #353a45; border-radius: 8px; background: transparent; color: #c7ccd5; cursor: pointer">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
+          Добавить папку
+        </button>
+        <span style="font-size: 12px; color: #8a92a0; padding: 0 4px">29 фото · 3 папки · 186 МБ</span>
+      </div>
+    </nav>
+
+    <main style="flex: 999 1 560px; min-width: 0; height: 100%; position: relative">
+      <div style="position: absolute; inset: 0; overflow-y: auto; padding: 8px 28px 120px; box-sizing: border-box">
+        <sc-for list="{{galleries}}" as="g" hint-placeholder-count="2">
+          <section style="padding-top: 22px">
+            <div style="display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; margin-bottom: 4px">
+              <h2 style="margin: 0; font-size: 18px; font-weight: 600; letter-spacing: -0.01em">{{g.name}}</h2>
+              <span style="color: #8a92a0; font-size: 12px">{{g.meta}}</span>
+            </div>
+            <p style="margin: 0 0 12px; color: #a0a7b4; font-size: 13px; min-height: 4px">{{g.desc}}</p>
+            <div style="display: flex; flex-wrap: wrap; gap: 6px">
+              <sc-for list="{{g.items}}" as="item" hint-placeholder-count="6">
+                <button type="button" class="thumb" onClick="{{item.pick}}" aria-pressed="{{item.selected}}" aria-label="{{item.label}}" style="position: relative; flex: {{item.w}} 1 {{item.w}}px; height: {{size}}px; max-width: {{item.max}}px; padding: 0; border: 0; border-radius: 6px; overflow: hidden; background: #1e2128; cursor: pointer; outline: {{item.ring}}; outline-offset: 2px">
+                  <img src="{{item.src}}" alt="" style="width: 100%; height: 100%; object-fit: cover; display: block">
+                  <span class="chk" style="position: absolute; top: 8px; left: 8px; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: {{item.chkBg}}; border: 1.5px solid {{item.chkLine}}">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="{{item.chkInk}}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"></path></svg>
+                  </span>
+                  <sc-if value="{{item.starred}}" hint-placeholder-val="{{ false }}">
+                    <span style="position: absolute; left: 8px; bottom: 8px; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: rgba(10,12,16,0.62)">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="#fbbf24" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"></path></svg>
+                    </span>
+                  </sc-if>
+                  <sc-if value="{{item.video}}" hint-placeholder-val="{{ false }}">
+                    <span style="position: absolute; right: 8px; bottom: 8px; height: 22px; padding: 0 8px 0 6px; border-radius: 11px; display: flex; align-items: center; gap: 4px; background: rgba(10,12,16,0.68); color: #fff; font-size: 11px; font-weight: 600">
+                      <svg width="10" height="10" viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M7 5v14l11-7z"></path></svg>0:42
+                    </span>
+                  </sc-if>
+                </button>
+              </sc-for>
+              <div style="flex: 9999 1 0" aria-hidden="true"></div>
+            </div>
+          </section>
+        </sc-for>
+      </div>
+
+      <sc-if value="{{hasSel}}" hint-placeholder-val="{{ true }}">
+        <div role="toolbar" aria-label="Действия с выбранными фото" style="position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); display: flex; align-items: center; gap: 2px; padding: 6px; background: #23262e; border: 1px solid #343944; border-radius: 12px; box-shadow: 0 14px 40px rgba(0,0,0,0.5); white-space: nowrap">
+          <span style="padding: 0 12px 0 10px; font-weight: 600">{{selLabel}}</span>
+          <span style="width: 1px; height: 22px; background: #3a3f4a" aria-hidden="true"></span>
+          <button type="button" class="tb" style="display: flex; align-items: center; gap: 7px; height: 36px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; cursor: pointer">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fbbf24" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"></path></svg>В избранное
+          </button>
+          <button type="button" class="tb" style="display: flex; align-items: center; gap: 7px; height: 36px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; cursor: pointer">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"></rect><path d="M8 3v18M12 12h5M14.5 9.5v5"></path></svg>В альбом
+          </button>
+          <button type="button" class="tb" style="display: flex; align-items: center; gap: 7px; height: 36px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; cursor: pointer">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5"></path><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"></path></svg>Экспорт
+          </button>
+          <button type="button" class="tb" style="display: flex; align-items: center; gap: 7px; height: 36px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; cursor: pointer">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 5v14l11-7z"></path></svg>Слайд-шоу
+          </button>
+          <button type="button" class="tb" aria-label="Ещё: повернуть, коллаж, фильм, в корзину" style="width: 36px; height: 36px; display: grid; place-items: center; border: 0; border-radius: 8px; background: transparent; cursor: pointer">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.6"></circle><circle cx="12" cy="12" r="1.6"></circle><circle cx="19" cy="12" r="1.6"></circle></svg>
+          </button>
+          <span style="width: 1px; height: 22px; background: #3a3f4a" aria-hidden="true"></span>
+          <button type="button" class="tb" onClick="{{clear}}" aria-label="Снять выделение" style="width: 36px; height: 36px; display: grid; place-items: center; border: 0; border-radius: 8px; background: transparent; cursor: pointer; color: #a0a7b4">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg>
+          </button>
+        </div>
+      </sc-if>
+    </main>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#38bdf8","options":["#38bdf8","#f59e0b","#a78bfa","#34d399"]},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { sel: { 'g1-1': true, 'g1-2': true }, filter: 'all', size: 148 };
+  }
+  renderVals() {
+    const accent = this.props.accent ?? '#38bdf8';
+    const st = this.state;
+    const IMG = {
+      owl: ['/_blob/16223d570ba3e688e61dad00acc36729', 1, 'Сова'],
+      ischia: ['/_blob/50f3f5ba636a9c08efded3d40f679f69', 1.8, 'Искья'],
+      rose: ['/_blob/7d7ed72aef35b5b21cd81d70a823b4cb', 2.05, 'Роза'],
+      tw: ['/_blob/2bd94ee430818ae179897da8cedde71c', 1.5, 'Печатная машинка'],
+      dot: ['/_blob/0bc518e51b9b685eaf2ba79e36cb76b6', 1.02, 'Точка']
+    };
+    const defs = [
+      { id: 'g1', name: 'Отпуск на Искье', when: 'май 2024', desc: 'Остров, виноградники и очень много моря.',
+        seq: ['ischia', 'tw', 'rose', 'owl', 'ischia', 'dot', 'rose', 'tw', 'ischia', 'owl', 'rose', 'ischia', 'tw', 'dot'], stars: [0, 3, 8], video: [5] },
+      { id: 'g2', name: 'Мастерская', when: 'март 2024', desc: '',
+        seq: ['tw', 'tw', 'dot', 'rose', 'owl', 'tw', 'ischia', 'dot', 'tw'], stars: [1], video: [] },
+      { id: 'g3', name: 'Иллюстрации', when: 'январь 2024', desc: 'Сканы и рисунки для обложек.',
+        seq: ['owl', 'dot', 'owl', 'rose', 'dot', 'owl'], stars: [0, 2], video: [] }
+    ];
+    const size = st.size;
+    const toggle = (id) => () => {
+      const sel = Object.assign({}, this.state.sel);
+      if (sel[id]) delete sel[id]; else sel[id] = true;
+      this.setState({ sel });
+    };
+    const galleries = [];
+    defs.forEach((g) => {
+      let items = g.seq.map((k, i) => {
+        const id = g.id + '-' + i;
+        const selected = !!st.sel[id];
+        const w = Math.round(size * IMG[k][1]);
+        return {
+          src: IMG[k][0], label: IMG[k][2], w, max: Math.round(w * 1.6),
+          starred: g.stars.indexOf(i) >= 0, video: g.video.indexOf(i) >= 0, selected,
+          ring: selected ? '3px solid ' + accent : '3px solid transparent',
+          chkBg: selected ? accent : 'rgba(10,12,16,0.45)',
+          chkLine: selected ? accent : 'rgba(255,255,255,0.85)',
+          chkInk: selected ? '#06202e' : 'transparent',
+          pick: toggle(id)
+        };
+      });
+      if (st.filter === 'star') items = items.filter((x) => x.starred);
+      if (st.filter === 'video') items = items.filter((x) => x.video);
+      if (!items.length) return;
+      galleries.push({ name: g.name, meta: items.length + ' фото · ' + g.when, desc: g.desc, items });
+    });
+    const n = Object.keys(st.sel).length;
+    const seg = (key) => ({
+      on: st.filter === key,
+      bg: st.filter === key ? '#323743' : 'transparent',
+      fg: st.filter === key ? '#ffffff' : '#a0a7b4',
+      pick: () => this.setState({ filter: key })
+    });
+    return {
+      accent, size, galleries,
+      hasSel: n > 0,
+      selLabel: 'Выбрано: ' + n,
+      clear: () => this.setState({ sel: {} }),
+      onSize: (e) => this.setState({ size: Number(e.target.value) }),
+      fAll: seg('all'), fStar: seg('star'), fVideo: seg('video')
+    };
+  }
+}
+</script>
+</body>
+</html>

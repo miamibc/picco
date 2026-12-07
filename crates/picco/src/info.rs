@@ -1,5 +1,6 @@
 //! The Info side panel: file properties with EXIF, and the tag (keyword) editor.
 
+use crate::icons;
 use eframe::egui;
 use picco_core::exif::{self, Exif};
 use picco_core::library::MediaFile;
@@ -37,8 +38,14 @@ pub struct InfoPanel {
     /// The Copy button was clicked; the properties copy themselves.
     copy: bool,
     /// The levels of the photo picked in the library, measured here.
-    levels: Option<(LevelsKey, Box<Histogram>)>,
-    levels_job: Option<(LevelsKey, Receiver<Option<Box<Histogram>>>)>,
+    levels: Levels,
+}
+
+/// The levels of a photo, measured in the background.
+#[derive(Default)]
+pub struct Levels {
+    done: Option<(LevelsKey, Box<Histogram>)>,
+    job: Option<(LevelsKey, Receiver<Option<Box<Histogram>>>)>,
 }
 
 impl InfoPanel {
@@ -57,7 +64,7 @@ impl InfoPanel {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     // A plain icon that lights up as a button under the pointer.
                     let button = ui
-                        .add(egui::Button::new("📋").frame_when_inactive(false))
+                        .add(egui::Button::new(icons::atom(icons::COPY)).frame_when_inactive(false))
                         .on_hover_cursor(egui::CursorIcon::PointingHand);
                     button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Copy"));
                     let hint = tr!("Copy: all the metadata as tab-separated values, to paste into a spreadsheet");
@@ -68,8 +75,8 @@ impl InfoPanel {
         egui::ScrollArea::vertical().show(ui, |ui| {
             // Measured here in the library and in the viewer alike, so it
             // looks the same in both.
-            if let Some(histogram) = current.and_then(|file| self.levels(ui.ctx(), file)) {
-                paint_histogram(ui, histogram);
+            if let Some(histogram) = current.and_then(|file| self.levels.of(ui.ctx(), file)) {
+                paint_histogram(ui, histogram, 64.0);
             }
             match current {
                 Some(file) => self.properties(ui, file),
@@ -82,40 +89,6 @@ impl InfoPanel {
             action = self.tags(ui, targets);
         });
         action
-    }
-
-    /// The levels of a photo, edits included, from a small copy decoded in
-    /// the background; while new edits are measured, the photo's last ones.
-    /// `None` until there are any, and for videos.
-    fn levels(&mut self, ctx: &egui::Context, file: &MediaFile) -> Option<&Histogram> {
-        if file.kind != MediaKind::Photo {
-            return None;
-        }
-        let key: LevelsKey = (file.path.clone(), format!("{}|{}", file.meta.rotate, file.meta.filters));
-        if let Some((job, rx)) = &self.levels_job
-            && let Ok(levels) = rx.try_recv()
-        {
-            self.levels = levels.map(|h| (job.clone(), h));
-            self.levels_job = None;
-        }
-        let measured = self.levels.as_ref().is_some_and(|(k, _)| k == &key);
-        let measuring = self.levels_job.as_ref().is_some_and(|(k, _)| k == &key);
-        if !measured && !measuring && self.levels_job.is_none() {
-            let (tx, rx) = channel();
-            let (path, meta, ctx) = (file.path.clone(), file.meta.clone(), ctx.clone());
-            std::thread::spawn(move || {
-                let levels = picco_core::render::decode(&path, MediaKind::Photo, &meta).ok().map(|img| {
-                    let side = img.width().max(img.height()).max(1);
-                    let scale = (LEVELS_SIDE as f32 / side as f32).min(1.0);
-                    let img = img.thumbnail(LEVELS_SIDE, LEVELS_SIDE);
-                    picco_core::render::histogram(&picco_core::render::apply_edits_scaled(img, &meta, scale).to_rgba8())
-                });
-                let _ = tx.send(levels);
-                ctx.request_repaint();
-            });
-            self.levels_job = Some((key.clone(), rx));
-        }
-        self.levels.as_ref().filter(|(k, _)| k.0 == key.0).map(|(_, h)| h.as_ref())
     }
 
     fn properties(&mut self, ui: &mut egui::Ui, file: &MediaFile) {
@@ -380,10 +353,47 @@ impl ModifiedText for MediaFile {
     }
 }
 
-/// Red, green and blue levels drawn over each other on a dark strip.
-fn paint_histogram(ui: &mut egui::Ui, histogram: &Histogram) {
+impl Levels {
+    /// The levels of a photo, edits included, from a small copy decoded in
+    /// the background; while new edits are measured, the photo's last ones.
+    /// `None` until there are any, and for videos.
+    pub fn of(&mut self, ctx: &egui::Context, file: &MediaFile) -> Option<&Histogram> {
+        if file.kind != MediaKind::Photo {
+            return None;
+        }
+        let key: LevelsKey = (file.path.clone(), format!("{}|{}", file.meta.rotate, file.meta.filters));
+        if let Some((job, rx)) = &self.job
+            && let Ok(levels) = rx.try_recv()
+        {
+            self.done = levels.map(|h| (job.clone(), h));
+            self.job = None;
+        }
+        let measured = self.done.as_ref().is_some_and(|(k, _)| k == &key);
+        let measuring = self.job.as_ref().is_some_and(|(k, _)| k == &key);
+        if !measured && !measuring && self.job.is_none() {
+            let (tx, rx) = channel();
+            let (path, meta, ctx) = (file.path.clone(), file.meta.clone(), ctx.clone());
+            std::thread::spawn(move || {
+                let levels = picco_core::render::decode(&path, MediaKind::Photo, &meta).ok().map(|img| {
+                    let side = img.width().max(img.height()).max(1);
+                    let scale = (LEVELS_SIDE as f32 / side as f32).min(1.0);
+                    let img = img.thumbnail(LEVELS_SIDE, LEVELS_SIDE);
+                    picco_core::render::histogram(&picco_core::render::apply_edits_scaled(img, &meta, scale).to_rgba8())
+                });
+                let _ = tx.send(levels);
+                ctx.request_repaint();
+            });
+            self.job = Some((key.clone(), rx));
+        }
+        self.done.as_ref().filter(|(k, _)| k.0 == key.0).map(|(_, h)| h.as_ref())
+    }
+}
+
+/// Red, green and blue levels drawn over each other on a dark strip
+/// `height` high.
+pub fn paint_histogram(ui: &mut egui::Ui, histogram: &Histogram, height: f32) {
     let width = ui.available_width();
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 64.0), egui::Sense::hover());
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::hover());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, "Histogram"));
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 2.0, egui::Color32::from_gray(20));

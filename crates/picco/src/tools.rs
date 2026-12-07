@@ -338,7 +338,7 @@ impl CropTool {
             self.refit(image_px);
         }
         let mut action = None;
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             if ui.add_enabled(self.rect.is_some(), egui::Button::new(tr!("Apply"))).on_hover_text("Enter").clicked() {
                 action = self.apply(rotate);
             }
@@ -701,7 +701,9 @@ pub fn effect_controls(ui: &mut egui::Ui, spec: &Spec, params: &mut [ParamValue]
                 });
             }
             (Param::Rotation, ParamValue::Rotation(r)) => {
-                ui.horizontal(|ui| {
+                // Wrapped, as the rows below: a row wider than the panel
+                // would push the panel past its edge.
+                ui.horizontal_wrapped(|ui| {
                     ui.label(tr!("Direction"));
                     for (turns, arrow) in
                         [(0, tr!("From top")), (1, tr!("From right")), (2, tr!("From bottom")), (3, tr!("From left"))]
@@ -714,7 +716,7 @@ pub fn effect_controls(ui: &mut egui::Ui, spec: &Spec, params: &mut [ParamValue]
         }
     }
     let mut action = None;
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         if ui.button(tr!("Apply")).on_hover_text("Enter").clicked() {
             action = Some(ToolAction::Apply(effects::to_filter(spec, params)));
         }
@@ -739,7 +741,7 @@ pub fn straighten_controls(ui: &mut egui::Ui, amount: &mut f32) -> Option<ToolAc
     ui.add(egui::Slider::new(&mut degrees, -MAX_TILT_DEGREES..=MAX_TILT_DEGREES).text(tr!("Angle")).suffix("°"));
     *amount = degrees / MAX_TILT_DEGREES;
     let mut action = None;
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         if ui.add_enabled(*amount != 0.0, egui::Button::new(tr!("Apply"))).on_hover_text("Enter").clicked() {
             action = Some(ToolAction::Apply(straighten_filter(*amount)));
         }

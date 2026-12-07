@@ -42,7 +42,7 @@ you press **Save**.
   histogram.
 - **Effects** from Picasa and the **Creative Kit** of Picnik: sepia, B&W,
   warmify, film grain, soft focus, glow, Lomo, Holga, HDR-ish, Polaroid, pencil
-  sketch and more.
+  sketch and more, each previewed on a small copy of your photo.
 - Every edit is non-destructive and stored the way Picasa stored it;
   **Original** shows the photo before edits while the button is held.
 
@@ -73,8 +73,8 @@ straight out of the camera.
 
 ## Everything else
 
-- Light and dark themes that follow the system, English and Russian interface,
-  ready for more languages.
+- Light and dark themes that follow the system, an accent colour to choose,
+  English and Russian interface, ready for more languages.
 - The source is open under the Apache 2.0 license.
 
 *The photos in the screenshots are from Wikimedia Commons, released into the
@@ -118,6 +118,7 @@ and CR3, DNG, Fujifilm RAF and other TIFF-based RAWs).
 make release          # or: cargo build --release
 make run              # open ~/Pictures
 ./target/release/picco ~/Photos ~/Downloads   # open your own folders
+./target/release/picco ~/Desktop/cat.jpg     # just look at one photo
 ```
 
 The finished program is a single file, `target/release/picco`, which you can
@@ -141,7 +142,11 @@ tests), `make testdata` (a test library in `testdata/library`, see
 
 ### Library
 
-- On the left are **★ Starred Photos** (every starred photo), **Albums**
+- At the top: the menu button (**☰**: File, Edit, View, Picture, Create, Tools,
+  Help — the menus below are all there), Picco and the current section, the
+  search, **All / Starred / Video** and the thumbnail size.
+- On the left are **All Photos** (every folder, one after another; the viewer
+  goes on from one folder into the next), **Starred Photos** (every starred photo), **Albums**
   (Picasa albums), **Timeline** (by year and month taken), **Places** (photos
   with GPS, grouped by place: the nearest city, otherwise the country, sea or
   ocean, continent; works offline) and **Folders**.
@@ -153,6 +158,19 @@ tests), `make testdata` (a test library in `testdata/library`, see
   be typed in or picked with the system dialog (**Browse…**). The tree opens to
   every watched folder. Changes apply on **OK**; the files themselves are not
   touched.
+- A photo given on the command line, or opened with Picco from the file
+  manager (**Open with**, or Picco as the default program for photos), opens
+  in the viewer at once, without waiting for the library. Its folder shows
+  until Picco closes (without the folders inside it) and is not kept;
+  **Add to Picco** at the top of the folder keeps it. On macOS the Finder does
+  not hand photos over to Picco yet.
+- Picco runs once. If it is already open, starting it again hands the photos
+  and folders over to the open window, which shows them and comes to the front;
+  no second window opens.
+- While photos are selected, a bar floats at the bottom of the grid: how many
+  are selected, **Star**, **Add to Album**, **Export…**, **Slideshow** (of just
+  the selected photos), **⋯** — rotate, collage, movie, to the trash — and
+  **✕**, which clears the selection. In a narrow window it keeps only icons.
 - The **Photo Tray** is hidden until **View → Photo Tray** turns it on; albums
   do its job for most. Then it sits at the bottom: while it is empty, it shows
   the selection; **Hold** (**Ctrl+H**) puts the selected photos into the tray,
@@ -161,8 +179,10 @@ tests), `make testdata` (a test library in `testdata/library`, see
   tray (or on the selection if the tray is empty); **Unhold** takes photos out
   of it, **Clear** empties it. A **Photo Tray** section appears on the left. No
   files are moved.
-- Thumbnail size: **View → Thumbnail size** or **Ctrl+wheel** over the photos
-  (pinch on a touchpad); **Ctrl+1** / **Ctrl+2** — small and normal.
+- Thumbnails fill the width in rows: each keeps its proportions, and a row is
+  as wide as the window. Their size is the rows' height: the slider at the top
+  right or **Ctrl+wheel** over the photos (pinch on a touchpad); **Ctrl+1** /
+  **Ctrl+2** — small and normal.
 - The wheel scrolls the thumbnails with some weight: they glide on a little
   and spring back at the top and bottom (**Tools → Options… → Animations**
   turns it off).
@@ -180,9 +200,12 @@ tests), `make testdata` (a test library in `testdata/library`, see
   selected, the menu works on it alone; otherwise on the whole selection.
   Right click on a folder on the left: slideshow, locate on disk, copy path,
   rescan, remove from Picco.
-- The sections on the left (**Albums**, **Folders**, **Timeline**, **Places**)
-  can be collapsed. The **…** button next to **Folders**: a flat list or a tree (folders where they sit on the disk), sorted
-  by name, date (newest first, grouped by year), recent changes or size.
+- **Timeline**, **Places** and the years in them open and close with a
+  click, folders of the tree with the arrow at the right. The **+** next to **Albums** makes a new
+  album; the button next to **Folders**: a flat list or a tree (folders where
+  they sit on the disk), sorted by name, date (newest first, grouped by year),
+  recent changes or size. At the bottom: **Add Folder…** (the Folder Manager)
+  and how many photos and folders the library holds and how much they weigh.
 - Folders are shown on the right as one continuous ribbon, as in Picasa: each
   has a header with its name, photo count, months taken and description.
   Clicking a folder on the left scrolls the ribbon to it, and while scrolling
@@ -194,9 +217,11 @@ tests), `make testdata` (a test library in `testdata/library`, see
   clicked in the next one makes that one current.
 - On the right are the thumbnails. Double click or **Enter** opens a photo;
   double click on the open photo (or **Esc**) returns to the library.
-- Above the open photo is a filmstrip of the neighbouring shots; clicking a
-  thumbnail opens it. The filmstrip can be hidden: **View → Filmstrip**. The
-  bar below the photo takes more rows where the window is narrow.
+- At the bottom of the viewer is a filmstrip of the neighbouring shots, each in
+  its own shape, with "3 of 14" before it; clicking a thumbnail opens it. The
+  filmstrip can be hidden: **View → Filmstrip**, then the count moves to the
+  bar over the photo. The caption field above it shows only its hint until
+  clicked into.
 - The mouse wheel over a photo flips through the shots, **Ctrl+wheel** (or a
   pinch on a touchpad) zooms around the pointer. At the bottom is a switch of
   three: **Fit** (the whole photo in the window), **1:1** (one photo pixel per
@@ -213,22 +238,26 @@ tests), `make testdata` (a test library in `testdata/library`, see
 - **Original** at the bottom (or the **\\** key): while the button is held, you
   see the photo without edits — handy for comparing before and after.
 - **Undo** (**Ctrl+Z**) removes the last edit, **Redo** (**Ctrl+Y** or
-  **Ctrl+Shift+Z**) brings it back. After **Undo All Edits**, Redo brings the
+  **Ctrl+Shift+Z**) brings it back. After **Undo All**, Redo brings the
   edits back one by one. A new edit clears the Redo history.
-- **Home/End** — the first and the last photo. **F** or **F11** (or the **⛶** button) —
+- **Home/End** — the first and the last photo. **F** or **F11** (or the full-screen button) —
   full screen: only the photo, no menu or panels; arrows, wheel and zoom work,
   **Esc**, **F** or **F11** leaves.
-- **Search** (the field at the top right, **Ctrl+F**) looks through the whole
+- **Search** (the field at the top, **Ctrl+F**) looks through the whole
   library: file and folder names, captions, keywords.
-- The status bar at the bottom right: name, date taken and size of the photo
-  under the cursor (or the selected one), and for several photos — how many
-  are selected and how much they weigh. While Picco looks for photos, it also
-  shows how many have been found so far.
-- Badges in the corner of a thumbnail: **✏** — the photo has edits, **📍** —
-  it is known where it was taken (the tooltip says the same).
-- The **★** button next to the search shows only starred photos, **▶** — only
-  videos.
-- **View**: thumbnail size, captions under them (file name, caption, tags),
+- What a command did (and what went wrong) floats up in the bottom right
+  corner for a few seconds; errors stay longer. While Picco looks for photos,
+  a note with a spinner there shows how many have been found so far. The
+  tooltip of a thumbnail tells its name, date taken and size.
+- Marks on a thumbnail: a star bottom left for a starred photo, the length of
+  a video bottom right, and top right the pencil — the photo has edits — and
+  the pin — it is known where it was taken (the tooltip says the same). On
+  hover a circle shows in the top left corner: a click on it adds the photo to
+  the selection or takes it out, as **Ctrl+click** does.
+- **Starred** next to the search shows only starred photos, **Video** — only
+  videos, **All** — everything again.
+- **View**: captions under the thumbnails (none by default; file name,
+  caption, tags),
   sorting (by date taken — the default —, name, size, reversed), showing
   hidden photos, the Photo Tray, slideshow. A file without a date taken sorts
   by the date in its name (`IMG_20220421_153012`), else by the earlier of its
@@ -270,39 +299,54 @@ Order**. Photos from folders that are not in Picco are shown as black tiles
 with an **Add Folder** button. Right click on an album on the left — **Rename
 Album…** and **Delete Album…** (the photos stay where they are).
 
-Selection: click — one photo, **Ctrl+click** — add/remove, **Shift+click** —
+Selection: click — one photo, **Ctrl+click** (or the circle in the corner of a
+thumbnail) — add/remove, **Shift+click** —
 a range (across the folders and albums of the ribbon, too), **Ctrl+A / Ctrl+I / Ctrl+D** — select all / invert / select none.
 The **Picture** and **File** menu commands work on all selected photos.
 
 ### Viewing and editing photos
 
-At the bottom is a bar: back to the library, **Edit**, slideshow, previous and
-next, star, rotate and the caption field (saved on Enter).
+At the top is a bar: **←** with the name of the folder (or album) goes back to
+it (**Esc** too); in the middle are the file's name, date taken, size in pixels
+and weight; on the right are **Properties** (**Alt+Enter**), full screen and
+**⋯** — export, open in an editor, show on disk, to the trash. The round **‹**
+and **›** at the sides of the photo go to the previous and the next one. Over
+the bottom of the photo floats a bar: star, rotate, **Edit**, slideshow, where
+in the folder you are, **Original** and the zoom (**Fit**, **1:1** and the
+percent); in a narrow window only icons stay. Under it is the caption field
+(saved on Enter).
 
-The **Edit** button opens the editing panel:
+The **Edit** button opens editing, a screen of its own: at the top are **←
+Back to Viewer** (**Esc** too), the file's name with how many edits it has,
+**Undo** and **Redo**; over the photo floats **Hold for Original** (the photo
+without its edits while held down, as does **\\**) with the zoom in percent; on
+the right is the editing panel (its **✕** closes it, as Back to Viewer does) with three tabs:
 
-- **Basic Fixes**: Crop (a frame you draw, move and pull by its edges and
+- **Basic**, tiles two in a row: Crop (a frame you draw, move and pull by its edges and
   corners; the proportions of Picasa 3 — print sizes, 4:3, 16:10, 16:9, 5:3, as
   shot, as the screen — and the last one picked stays for the next photo),
   Straighten (level the horizon), I'm Feeling Lucky, Auto Contrast, Auto Color.
-- **Tuning**: fill light, highlights, shadows, color temperature.
-- **Effects**: Picasa effects (sharpen, sepia, B&W, warmify, film grain, tint,
-  saturation, soft focus, glow, filtered B&W, focal B&W, graduated tint).
-- **Creative Kit**: Picnik effects (HDR-ish, Lomo, Holga, vignette, frames,
-  Polaroid, Pencil Sketch, Duo-Tone and more).
+- **Tuning**: the photo's levels in red, green and blue, then fill light,
+  highlights, shadows and color temperature, each slider with its number, and
+  **Reset Sliders**.
+- **Effects**, three in a row, each over a small copy of this very photo with
+  it (made in the background): Picasa effects (sharpen, sepia, B&W, warmify,
+  film grain, tint, saturation, soft focus, glow, filtered B&W, focal B&W,
+  graduated tint), and under them the **Creative Kit** of Picnik (HDR-ish,
+  Lomo, Holga, vignette, frames, Polaroid, Pencil Sketch, Duo-Tone and more).
 
 Effects with settings open a panel with sliders, and handles on the photo: the
 center of focal effects is dragged or set with a click, their circle is pulled
 to size, and a graduated tint has a solid line where the tint is full and a
 dashed one where it ends. While a slider moves, the picture follows it on a
 smaller copy, so even a long stack of edits keeps up. **Enter** applies,
-**Esc** cancels. **Undo** removes the last edit, **Undo All Edits** removes
-them all.
+**Esc** cancels. Under the tab, **Applied** shows the edits made as chips;
+**Undo** removes the last edit, **Undo All** removes them all.
 
 Edits are stored in `.picasa.ini`; the file itself does not change. To write
-them into the file, use **File → Save** (the original is kept in
-`.picasaoriginals`, **File → Revert** brings it back) or **Save a Copy**
-(`name-1.jpg` appears next to it).
+them into the file, use **Save** at the foot of the editing panel or in the
+**File** menu (the original is kept in `.picasaoriginals`, **File → Revert**
+brings it back), or **Save a Copy** (`name-1.jpg` appears next to it).
 
 ### Video
 
@@ -375,6 +419,7 @@ The full list is also in the program itself: **Help → Keyboard Shortcuts**
 | Library | Ctrl+N | new album from the selection |
 | Everywhere | Alt+Enter / Ctrl+K | properties and tags / add a tag |
 | Everywhere | Ctrl+4 | slideshow |
+| Everywhere | Delete | to the trash (out of the album when one is open) |
 | Photo | ← → , Home / End, Esc, S | previous and next, first / last, back, star |
 | Photo | wheel, Ctrl+wheel | previous and next, zoom |
 | Photo | Ctrl+Z / Ctrl+Y | undo / redo an edit |
@@ -387,11 +432,17 @@ The full list is also in the program itself: **Help → Keyboard Shortcuts**
 light. "As in the system" on Linux follows the desktop settings (the XDG
 portal: GNOME, KDE and others) and changes at once, without a restart. Photos
 in the viewer and the slideshow are always on a dark background.
-**Animations** turns the flying star and the scrolling with weight on or off.
+**Accent color** — sky (the default), amber, violet or mint — colours the
+selection, sliders and links.
+**Animations** turns the flying star, the quick spin of a photo or video being
+rotated and the scrolling with weight on or off.
 
 **Language**: as in the system (the default), English or Russian; it changes at
 once. Translations are gettext `.po` files in `crates/picco/po`; how to add a
 language is in `crates/picco/po/README.md`.
+
+What Picco offers for keyboard, screen reader and zoom users, what is still
+missing, and how to report a barrier: [ACCESSIBILITY.md](ACCESSIBILITY.md).
 
 ## Where things are stored
 

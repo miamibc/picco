@@ -151,42 +151,56 @@ pub fn scan_counting(root: &Path, excluded: &[PathBuf], found: &std::sync::atomi
         if excluded.contains(&dir) {
             continue;
         }
-        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
-        let mut files = Vec::new();
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let Ok(file_type) = entry.file_type() else { continue };
-            if file_type.is_dir() {
-                if !is_skipped_dir(&path) {
-                    pending.push(path);
-                }
-            } else if let Some(kind) = MediaKind::of(&path) {
-                files.push(MediaFile::new(path, kind));
-                found.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            }
-        }
-        if files.is_empty() {
-            continue;
-        }
-        files.sort_by(|a, b| natural_cmp(&a.name(), &b.name()));
-        let (ini_path, ini) = PicasaIni::load_for_folder(&dir)
-            .ok()
-            .flatten()
-            .unwrap_or_else(|| (dir.join(crate::ini::FILE_NAME), PicasaIni::default()));
-        for file in &mut files {
-            if let Some(section) = ini.section(&file.name()) {
-                file.meta = PhotoMeta::from_section(section);
-            }
-        }
-        let name = ini
-            .get("Picasa", "name")
-            .filter(|n| !n.is_empty())
-            .map(str::to_owned)
-            .unwrap_or_else(|| Folder::file_name(&dir));
-        folders.push(Folder { path: dir, name, files, ini, ini_path });
+        let (folder, subfolders) = read_folder(dir, found);
+        pending.extend(subfolders);
+        folders.extend(folder);
     }
     sort_folders(&mut folders);
     folders
+}
+
+/// One folder without the folders inside it: its media files with their
+/// Picasa settings, if it has any.
+pub fn scan_one(dir: &Path) -> Option<Folder> {
+    read_folder(dir.to_path_buf(), &std::sync::atomic::AtomicUsize::new(0)).0
+}
+
+/// Reads `dir`: the folder, if it holds media, and the folders inside it.
+fn read_folder(dir: PathBuf, found: &std::sync::atomic::AtomicUsize) -> (Option<Folder>, Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(&dir) else { return (None, Vec::new()) };
+    let mut files = Vec::new();
+    let mut subfolders = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(file_type) = entry.file_type() else { continue };
+        if file_type.is_dir() {
+            if !is_skipped_dir(&path) {
+                subfolders.push(path);
+            }
+        } else if let Some(kind) = MediaKind::of(&path) {
+            files.push(MediaFile::new(path, kind));
+            found.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+    if files.is_empty() {
+        return (None, subfolders);
+    }
+    files.sort_by(|a, b| natural_cmp(&a.name(), &b.name()));
+    let (ini_path, ini) = PicasaIni::load_for_folder(&dir)
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| (dir.join(crate::ini::FILE_NAME), PicasaIni::default()));
+    for file in &mut files {
+        if let Some(section) = ini.section(&file.name()) {
+            file.meta = PhotoMeta::from_section(section);
+        }
+    }
+    let name = ini
+        .get("Picasa", "name")
+        .filter(|n| !n.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| Folder::file_name(&dir));
+    (Some(Folder { path: dir, name, files, ini, ini_path }), subfolders)
 }
 
 /// Orders folders by path, comparing names naturally at each level.

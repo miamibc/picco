@@ -101,26 +101,59 @@ pub fn trash(folder: &mut Folder, index: usize) -> io::Result<PathBuf> {
 /// other Unix desktops, the Recycle Bin on Windows, the Finder's Trash on macOS.
 pub fn move_to_trash(path: &Path) -> io::Result<PathBuf> {
     let absolute = std::path::absolute(path)?;
-    if cfg!(windows) {
-        return run_trash_command(
-            crate::video::hidden("powershell")
-                .args(["-NoProfile", "-NonInteractive", "-Command"])
-                .arg(windows_recycle_script(&absolute)),
-        )
-        .map(|()| absolute);
+    #[cfg(windows)]
+    return recycle(&absolute).map(|()| absolute);
+    #[cfg(not(windows))]
+    {
+        if cfg!(target_os = "macos") {
+            return run_trash_command(Command::new("osascript").arg("-e").arg(finder_delete_script(&absolute)))
+                .map(|()| absolute);
+        }
+        let data_home = std::env::var_os("XDG_DATA_HOME")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no home directory"))?;
+        move_to_trash_in(path, &data_home.join("Trash"))
     }
-    if cfg!(target_os = "macos") {
-        return run_trash_command(Command::new("osascript").arg("-e").arg(finder_delete_script(&absolute)))
-            .map(|()| absolute);
-    }
-    let data_home = std::env::var_os("XDG_DATA_HOME")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
-        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no home directory"))?;
-    move_to_trash_in(path, &data_home.join("Trash"))
 }
 
+/// Sends one file to the Recycle Bin with the shell's own file operation:
+/// quick, and no windows on the way (no question, progress or error window;
+/// an error comes back), except the shell's warning when a file is too big
+/// for the bin and would be deleted for good.
+#[cfg(windows)]
+fn recycle(path: &Path) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::UI::Shell::{
+        FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FOF_WANTNUKEWARNING, SHFILEOPSTRUCTW,
+        SHFileOperationW,
+    };
+    // A list of paths, each ended by a nul, and one more nul after the last.
+    let mut from: Vec<u16> = path.as_os_str().encode_wide().collect();
+    from.extend([0, 0]);
+    let mut operation = SHFILEOPSTRUCTW {
+        hwnd: std::ptr::null_mut(),
+        wFunc: FO_DELETE,
+        pFrom: from.as_ptr(),
+        pTo: std::ptr::null(),
+        fFlags: (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT | FOF_WANTNUKEWARNING) as u16,
+        fAnyOperationsAborted: 0,
+        hNameMappings: std::ptr::null_mut(),
+        lpszProgressTitle: std::ptr::null(),
+    };
+    // SAFETY: the operation and the path list it points to outlive the call.
+    let code = unsafe { SHFileOperationW(&mut operation) };
+    if code != 0 {
+        return Err(io::Error::other(format!("the Recycle Bin said no (error {code:#x})")));
+    }
+    if operation.fAnyOperationsAborted != 0 {
+        return Err(io::Error::other("cancelled"));
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
 fn run_trash_command(command: &mut Command) -> io::Result<()> {
     let output = command.output()?;
     if output.status.success() {
@@ -130,22 +163,14 @@ fn run_trash_command(command: &mut Command) -> io::Result<()> {
     }
 }
 
-/// PowerShell that sends one file to the Recycle Bin. Single quotes in the
-/// path are doubled, which is how PowerShell escapes them in literals.
-fn windows_recycle_script(path: &Path) -> String {
-    let path = path.to_string_lossy().replace('\'', "''");
-    format!(
-        "Add-Type -AssemblyName Microsoft.VisualBasic; \
-         [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile('{path}', 'OnlyErrorDialogs', 'SendToRecycleBin')"
-    )
-}
-
 /// AppleScript that asks the Finder to move one file to the Trash.
+#[cfg_attr(windows, allow(dead_code))]
 fn finder_delete_script(path: &Path) -> String {
     let path = path.to_string_lossy().replace('\\', "\\\\").replace('"', "\\\"");
     format!("tell application \"Finder\" to delete POSIX file \"{path}\"")
 }
 
+#[cfg_attr(windows, allow(dead_code))]
 fn move_to_trash_in(path: &Path, trash: &Path) -> io::Result<PathBuf> {
     let files = trash.join("files");
     let info = trash.join("info");
@@ -171,6 +196,7 @@ fn move_to_trash_in(path: &Path, trash: &Path) -> io::Result<PathBuf> {
     Ok(target)
 }
 
+#[cfg_attr(windows, allow(dead_code))]
 fn url_encode(path: &str) -> String {
     path.bytes()
         .map(|b| match b {
@@ -182,6 +208,7 @@ fn url_encode(path: &str) -> String {
 
 /// `YYYY-MM-DDThh:mm:ss` in UTC (the spec asks for local time; UTC avoids a
 /// time zone dependency and file managers accept it).
+#[cfg_attr(windows, allow(dead_code))]
 fn local_timestamp() -> String {
     timestamp_at(SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs()))
 }
@@ -208,11 +235,10 @@ fn timestamp_at(secs: u64) -> String {
 
 /// Opens a file with the program the desktop associates with it.
 pub fn open_external(path: &Path) -> io::Result<()> {
-    let mut command = if cfg!(windows) {
-        let mut c = crate::video::hidden("cmd");
-        c.args(["/C", "start", ""]).arg(path);
-        c
-    } else if cfg!(target_os = "macos") {
+    #[cfg(windows)]
+    return shell_open(path);
+    #[cfg(not(windows))]
+    let mut command = if cfg!(target_os = "macos") {
         let mut c = Command::new("open");
         c.arg(path);
         c
@@ -221,7 +247,36 @@ pub fn open_external(path: &Path) -> io::Result<()> {
         c.arg(path);
         c
     };
+    #[cfg(not(windows))]
     command.spawn().map(|_| ())
+}
+
+/// Asks Windows itself to open the file. Not through `cmd /C start`: cmd
+/// reads `&`, `|` and the like in a file name as commands of its own.
+#[cfg(windows)]
+fn shell_open(path: &Path) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    let wide = |s: &std::ffi::OsStr| s.encode_wide().chain([0]).collect::<Vec<u16>>();
+    let file = wide(std::path::absolute(path)?.as_os_str());
+    let verb = wide("open".as_ref());
+    // SAFETY: both strings end with a nul and outlive the call.
+    let result = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            verb.as_ptr(),
+            file.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    // Anything above 32 is success; below, an error code.
+    match result as isize {
+        code if code > 32 => Ok(()),
+        code => Err(io::Error::other(format!("Windows could not open it (error {code})"))),
+    }
 }
 
 /// Makes the picture the desktop wallpaper (GNOME and other desktops that use
@@ -344,12 +399,7 @@ mod tests {
     }
 
     #[test]
-    fn trash_scripts_escape_paths() {
-        let win = windows_recycle_script(Path::new(r"C:\Photos\Ann's day.jpg"));
-        assert!(
-            win.contains(r"DeleteFile('C:\Photos\Ann''s day.jpg', 'OnlyErrorDialogs', 'SendToRecycleBin')"),
-            "{win}"
-        );
+    fn trash_script_escapes_paths() {
         let mac = finder_delete_script(Path::new(r#"/Users/a/say "cheese".jpg"#));
         assert_eq!(mac, r#"tell application "Finder" to delete POSIX file "/Users/a/say \"cheese\".jpg""#);
     }

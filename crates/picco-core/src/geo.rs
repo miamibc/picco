@@ -119,7 +119,7 @@ impl Data {
 
     fn parse(b: &[u8]) -> Option<Data> {
         let mut r = Reader(b);
-        if r.take(8)? != b"PICOGEO1" {
+        if r.take(8)? != b"PICCOGEO" {
             return None;
         }
         let country_names = (0..r.u16()?).map(|_| r.text()).collect::<Option<Vec<_>>>()?;

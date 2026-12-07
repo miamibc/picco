@@ -54,10 +54,10 @@ fn take_over_pico() {
     });
 }
 
-/// The program used to be called Pico. Its settings folder (with the folder
-/// list, settings and albums) and its cache are taken over under the new name
-/// the first time — but only when the settings folder is Pico's: other
-/// programs called pico (the text editor) keep theirs.
+/// Before version 0.7 Picco kept its settings folder (with the folder list,
+/// settings and albums) and its cache in folders called `pico`. They are
+/// taken over the first time — but only when the settings folder is ours:
+/// other programs' `pico` folders (the text editor's) are left alone.
 fn take_over(config: &Path, cache: &Path) {
     let (old, new) = (config.join("pico"), config.join("picco"));
     if new.exists() || !is_ours(&old) {
@@ -72,8 +72,8 @@ fn take_over(config: &Path, cache: &Path) {
     }
 }
 
-/// Whether a settings folder holds Pico's files: its folder lists, or its
-/// `settings.txt` with keys only Pico writes.
+/// Whether an old settings folder holds our files: the folder lists, or a
+/// `settings.txt` with keys only Picco writes.
 fn is_ours(dir: &Path) -> bool {
     if ["watched_folders.txt", "excluded_folders.txt"].iter().any(|name| dir.join(name).is_file()) {
         return true;
@@ -180,14 +180,14 @@ mod tests {
             std::fs::write(dir.join(file), text).unwrap();
         };
 
-        // Another program's pico (the text editor): left alone, cache too.
+        // Another program's `pico` folder (the text editor's): left alone, cache too.
         make(&config.join("pico"), "settings.txt", "fill=72\n");
         make(&cache.join("pico"), "search_history", "x\n");
         take_over(&config, &cache);
         assert!(config.join("pico").exists() && !config.join("picco").exists());
         assert!(cache.join("pico").exists() && !cache.join("picco").exists());
 
-        // Our Pico: the settings and the cache move.
+        // Our old folder: the settings and the cache move.
         make(&config.join("pico"), "settings.txt", "theme=dark\nsidebar_width=260\n");
         take_over(&config, &cache);
         assert!(!config.join("pico").exists() && config.join("picco/settings.txt").is_file());

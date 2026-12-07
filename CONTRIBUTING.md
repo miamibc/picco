@@ -2,6 +2,7 @@
 
 Thanks for wanting to help. Bug reports, ideas, translations and code are all
 welcome.
+Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Before you start
 

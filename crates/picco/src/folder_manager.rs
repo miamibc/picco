@@ -2,6 +2,7 @@
 //! library or left out of it. Changes apply only on OK.
 
 use crate::app::ShowDialog;
+use crate::icons;
 use eframe::egui::{self, Color32, RichText};
 use egui::collapsing_header::CollapsingState;
 use picco_core::config;
@@ -193,15 +194,15 @@ impl FolderManager {
         let reveal_here = self.reveal.as_deref() == Some(path);
         let header = |this: &mut Self, ui: &mut egui::Ui| {
             let (icon, color) = match this.rules.state(path) {
-                FolderState::Watched => ("👁", Color32::from_rgb(90, 170, 90)),
-                FolderState::InsideWatched => ("✔", Color32::from_rgb(90, 170, 90)),
-                FolderState::Excluded | FolderState::InsideExcluded => ("✖", Color32::from_rgb(200, 90, 80)),
-                FolderState::Outside => ("🗀", ui.visuals().weak_text_color()),
+                FolderState::Watched => (icons::EYE, Color32::from_rgb(90, 170, 90)),
+                FolderState::InsideWatched => (icons::CHECK, Color32::from_rgb(90, 170, 90)),
+                FolderState::Excluded | FolderState::InsideExcluded => (icons::X, Color32::from_rgb(200, 90, 80)),
+                FolderState::Outside => (icons::FOLDER, ui.visuals().weak_text_color()),
             };
             let selected = this.selected.as_deref() == Some(path);
             let response = ui
                 .horizontal(|ui| {
-                    ui.label(RichText::new(icon).color(color));
+                    ui.label(RichText::new(icon).font(icons::font(icons::SIZE)).color(color));
                     ui.selectable_label(selected, &label)
                 })
                 .inner;

@@ -48,6 +48,13 @@ impl Drop for Fixture {
     }
 }
 
+/// Opens one of the menus under the menu button: File, Edit, View and so on.
+fn open_menu(harness: &mut Harness<'_, PiccoApp>, name: &str) {
+    harness.get_by_label("Menu").click();
+    harness.run_steps(2);
+    harness.get_by_label(name).click();
+}
+
 fn harness(dir: &Path) -> Harness<'static, PiccoApp> {
     let dir = dir.to_path_buf();
     Harness::builder().with_size([1000.0, 800.0]).build_eframe(move |cc| PiccoApp::new(&cc.egui_ctx, vec![dir], false))
@@ -167,7 +174,7 @@ fn trash_question_can_be_turned_off() {
     harness.run_steps(2);
 
     // Options turns it off, and back on.
-    harness.get_by_label("Tools").click();
+    open_menu(&mut harness, "Tools");
     harness.run_steps(2);
     harness.get_by_label("Options…").click();
     harness.run_steps(3);
@@ -177,6 +184,117 @@ fn trash_question_can_be_turned_off() {
     harness.get_by_label("Ask before moving photos to the trash").click();
     harness.step();
     assert_eq!(ask(&harness).as_deref(), Some("true"));
+}
+
+#[test]
+fn delete_works_in_the_viewer_too() {
+    let fixture = Fixture::new("viewer-delete");
+    let mut harness = harness(&fixture.dir);
+    wait_until(&mut harness, "the folder scan", |app| app.folder_count() == 1);
+
+    // Delete asks first; Keep leaves the photo on screen.
+    harness.get_by_label("b.png").click();
+    harness.step();
+    harness.key_press(Key::Enter);
+    wait_until(&mut harness, "the photo to load", |app| app.is_viewing() && app.viewer_loaded());
+    harness.key_press(Key::Delete);
+    harness.run_steps(3);
+    harness.get_by_label("Keep").click();
+    harness.run_steps(2);
+    assert!(fixture.dir.join("b.png").is_file());
+    assert!(harness.state().is_viewing());
+    harness.key_press(Key::Escape);
+    harness.run_steps(2);
+
+    // In an album, Delete takes the photo out of it and shows the next one.
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    harness.step();
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::N);
+    harness.run_steps(2);
+    harness.event(egui::Event::Text("Trip".into()));
+    harness.step();
+    harness.key_press(Key::Enter);
+    harness.step();
+    harness.state_mut().open_album("Trip");
+    harness.step();
+    harness.get_by_label("b.png").click();
+    harness.step();
+    harness.key_press(Key::Enter);
+    wait_until(&mut harness, "the photo to load", |app| app.is_viewing() && app.viewer_loaded());
+    harness.key_press(Key::Delete);
+    harness.run_steps(2);
+    assert!(harness.state().is_viewing());
+    assert_eq!(harness.state().selected_names(), ["c.png"]);
+    assert_eq!(harness.state().album_names(), ["Trip (2)"]);
+    assert!(fixture.dir.join("b.png").is_file());
+}
+
+#[test]
+fn a_photo_opened_with_picco_shows_at_once_and_its_folder_is_not_kept() {
+    let fixture = Fixture::new("open-with");
+    let elsewhere = fixture.dir.with_file_name(format!("picco-ui-open-with-desktop-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&elsewhere);
+    std::fs::create_dir_all(elsewhere.join("inside")).unwrap();
+    for name in ["x.png", "y.png", "inside/z.png"] {
+        RgbImage::from_pixel(60, 40, Rgb([90, 90, 90])).save(elsewhere.join(name)).unwrap();
+    }
+    let mut harness = harness(&fixture.dir);
+    let ctx = harness.ctx.clone();
+    harness.state_mut().open_files(&ctx, vec![elsewhere.join("y.png")]);
+    harness.step();
+    assert!(harness.state().is_viewing(), "the photo opens before the library is scanned");
+    assert_eq!(harness.state().selected_names(), ["y.png"]);
+    wait_until(&mut harness, "the folder scan", |app| app.folder_count() == 2);
+    assert!(harness.state().is_viewing(), "the scan leaves the photo on screen");
+    assert_eq!(harness.state().watched_count(), 1, "the folder is not kept");
+    harness.key_press(Key::ArrowLeft);
+    harness.step();
+    assert_eq!(harness.state().selected_file(), Some(0), "arrows go through its folder");
+
+    // Back in the library, the folder can be kept; then its subfolders show too.
+    harness.key_press(Key::Escape);
+    harness.run_steps(2);
+    harness.get_by_label("Add to Picco").click();
+    harness.step();
+    wait_until(&mut harness, "the scan with the folder kept", |app| app.folder_count() == 3);
+    assert_eq!(harness.state().watched_count(), 2);
+    let _ = std::fs::remove_dir_all(&elsewhere);
+}
+
+#[test]
+fn a_later_start_hands_its_photos_and_folders_to_picco() {
+    let fixture = Fixture::new("hand-over");
+    let elsewhere = fixture.dir.with_file_name(format!("picco-ui-hand-over-desktop-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&elsewhere);
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    for name in ["x.png", "y.png"] {
+        RgbImage::from_pixel(60, 40, Rgb([90, 90, 90])).save(elsewhere.join(name)).unwrap();
+    }
+    let mut harness = harness(&fixture.dir);
+    let (tx, rx) = std::sync::mpsc::channel();
+    harness.state_mut().listen(rx);
+    wait_until(&mut harness, "the folder scan", |app| app.folder_count() == 1);
+
+    // A photo in the library opens in the viewer.
+    tx.send(vec![fixture.dir.join("c.png")]).unwrap();
+    harness.run_steps(2);
+    assert!(harness.state().is_viewing());
+    assert_eq!(harness.state().selected_names(), ["c.png"]);
+
+    // So does one elsewhere, with its folder for this run only.
+    tx.send(vec![elsewhere.join("y.png")]).unwrap();
+    harness.run_steps(2);
+    assert_eq!(harness.state().selected_names(), ["y.png"]);
+    wait_until(&mut harness, "the folder scan", |app| app.folder_count() == 2);
+    assert!(harness.state().is_viewing(), "the scan leaves the photo on screen");
+    assert_eq!(harness.state().selected_names(), ["y.png"]);
+    assert_eq!(harness.state().watched_count(), 1, "the folder is not kept");
+
+    // A folder is added to the library.
+    tx.send(vec![elsewhere.clone()]).unwrap();
+    harness.run_steps(2);
+    assert_eq!(harness.state().watched_count(), 2);
+    let _ = std::fs::remove_dir_all(&elsewhere);
 }
 
 #[test]
@@ -213,7 +331,7 @@ fn star_rotate_and_caption_are_saved_to_ini() {
     screenshot(&mut harness, "viewer");
 
     // Ctrl+Shift+R undoes the rotation; an unrotated photo has no rotate key.
-    harness.get_by_label("⟲").click();
+    harness.get_by_label("Rotate counterclockwise (Ctrl+Shift+R)").click();
     harness.step();
     assert!(!fixture.ini().contains("rotate="), "{}", fixture.ini());
 
@@ -267,6 +385,31 @@ fn double_click(harness: &mut Harness<'_, PiccoApp>, label: &str) {
     double_click_at(harness, pos);
 }
 
+/// The topmost widget labelled `label`: a menu's item rather than the
+/// selection bar's button under the photos.
+fn topmost<'a>(harness: &'a Harness<'_, PiccoApp>, label: &'a str) -> egui_kittest::Node<'a> {
+    let nodes = harness.get_all_by_label(label);
+    nodes.min_by(|a, b| a.rect().top().total_cmp(&b.rect().top())).unwrap_or_else(|| panic!("no {label}"))
+}
+
+/// One click at `pos`, after a pause, so it is not taken for a double click.
+fn click_at(harness: &mut Harness<'_, PiccoApp>, pos: egui::Pos2) {
+    for _ in 0..10 {
+        harness.step();
+    }
+    harness.hover_at(pos);
+    harness.step();
+    for pressed in [true, false] {
+        harness.event(egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+    }
+    harness.run_steps(2);
+}
+
 fn double_click_at(harness: &mut Harness<'_, PiccoApp>, pos: egui::Pos2) {
     // Pause first, or egui takes it for a triple click after the last one.
     for _ in 0..10 {
@@ -311,6 +454,12 @@ fn filmstrip_switches_photos() {
     harness.state_mut().set_filmstrip(false);
     harness.step();
     assert!(harness.query_by_label("a.png").is_none(), "no strip, no thumbnails");
+}
+
+/// Switches the edit panel to the tab named `name`.
+fn edit_tab(harness: &mut Harness<'_, PiccoApp>, name: &str) {
+    harness.get_by_label(name).click();
+    harness.step();
 }
 
 /// Whether a thumbnail button shows as the current one.
@@ -455,6 +604,25 @@ fn hold_original_to_compare() {
     harness.key_up(Key::Backslash);
     harness.step();
     assert!(!harness.state().showing_original().1);
+
+    // While editing, the bar holds only the comparison and the zoom.
+    harness.get_by_label("Edit").click();
+    harness.run_steps(4);
+    let idle = harness.get_by_label("Hold for Original").rect();
+    let button = idle.center();
+    harness.drag_at(button);
+    harness.step();
+    harness.step();
+    assert_eq!(harness.state().showing_original(), (true, true), "held down while editing");
+    let held = harness.get_by_label("Original").rect();
+    assert_eq!(held, idle, "the button keeps its size and place when pressed");
+    harness.get_by_label("100%");
+    screenshot(&mut harness, "original-editing");
+    harness.drop_at(button);
+    harness.step();
+    harness.step();
+    assert_eq!(harness.state().showing_original(), (true, false));
+    harness.get_by_label("Hold for Original");
 }
 
 #[test]
@@ -497,6 +665,7 @@ fn undo_and_redo_edits() {
         let ini = fixture.ini();
         ini.split("[a.png]").nth(1).and_then(|s| s.lines().find(|l| l.starts_with("filters=")).map(str::to_owned))
     };
+    edit_tab(&mut harness, "Effects");
     harness.get_by_label("B&W").click();
     harness.step();
     harness.get_by_label("Sepia").click();
@@ -510,7 +679,9 @@ fn undo_and_redo_edits() {
     harness.step();
     assert_eq!(filters(&fixture).as_deref(), Some("filters=bw=1;sepia=1;"));
 
-    harness.get_by_label("Undo All Edits").click();
+    harness.get_by_label("Undo All").scroll_to_me();
+    harness.run_steps(8);
+    harness.get_by_label("Undo All").click();
     harness.step();
     assert_eq!(filters(&fixture), None);
     harness.step(); // Redo is enabled from the next frame on
@@ -519,6 +690,8 @@ fn undo_and_redo_edits() {
     assert_eq!(filters(&fixture).as_deref(), Some("filters=bw=1;"), "redo brings edits back oldest first");
 
     // A new edit ends the redo history.
+    harness.get_by_label("Warmify").scroll_to_me();
+    harness.run_steps(8);
     harness.get_by_label("Warmify").click();
     harness.step();
     harness.step();
@@ -526,6 +699,106 @@ fn undo_and_redo_edits() {
     harness.key_press_modifiers(Modifiers::COMMAND, Key::Y);
     harness.step();
     assert_eq!(filters(&fixture).as_deref(), Some("filters=bw=1;warm=1;"));
+}
+
+#[test]
+fn editing_is_a_screen_of_its_own() {
+    let fixture = Fixture::new("edit-screen");
+    let mut harness = harness(&fixture.dir);
+    wait_until(&mut harness, "the folder scan", |app| app.folder_count() == 1);
+    harness.state_mut().open_file_named("b.png");
+    wait_until(&mut harness, "the photo to load", |app| app.viewer_loaded());
+    harness.step();
+    harness.get_by_label("Edit").click();
+    harness.run_steps(2);
+    // The panel instead of the strip, the caption and the round buttons.
+    harness.get_by_label("Back to Viewer");
+    harness.get_by_label("Auto Contrast");
+    assert!(harness.query_by_label("a.png").is_none(), "no filmstrip");
+    assert!(harness.query_by_label("Next (Right arrow; End for the last)").is_none());
+    harness.get_by_label("b.png   ·   No edits");
+    harness.get_by_label("No edits. The photo is fine as it is.");
+    assert!(harness.query_by_label("Undo All").is_none(), "nothing to undo");
+    harness.get_by_label("Auto Contrast").click();
+    harness.run_steps(2);
+    harness.get_by_label_contains("Edits: 1 · file unchanged");
+    // The edits made, as chips.
+    harness.get_by_label("Applied: Auto Contrast");
+    harness.get_by_label("Undo All");
+    screenshot(&mut harness, "edit-screen");
+    harness.get_by_label("Undo").click();
+    harness.run_steps(2);
+    harness.get_by_label("b.png   ·   No edits");
+    assert!(harness.get_by_label("Save").accesskit_node().is_disabled(), "nothing to save");
+
+    // Save a Copy makes a new file; Save writes the edits into this one.
+    harness.get_by_label("Auto Contrast").click();
+    harness.run_steps(2);
+    harness.get_by_label("Save a Copy").click();
+    harness.run_steps(2);
+    assert!(fixture.dir.join("b-1.jpg").exists(), "the copy");
+    harness.get_by_label("Save").click();
+    harness.run_steps(2);
+    assert!(fixture.dir.join(".picasaoriginals/b.png").exists(), "the original kept");
+    harness.get_by_label("b.png   ·   No edits");
+    harness.key_press(Key::Escape);
+    harness.run_steps(2);
+    assert!(harness.state().is_viewing(), "Esc leaves editing, not the photo");
+    harness.get_by_label("a.png");
+    harness.get_by_label("Back to Library");
+
+    // So does the cross on the panel.
+    harness.run_steps(2);
+    harness.get_by_label("Edit").click();
+    harness.run_steps(2);
+    harness.get_by_label("Close Editing").click();
+    harness.run_steps(2);
+    assert!(harness.query_by_label("Back to Viewer").is_none(), "the panel is closed");
+    harness.get_by_label("a.png");
+}
+
+#[test]
+fn rotating_spins_the_photo_into_place() {
+    let fixture = Fixture::new("spin");
+    let dir = fixture.dir.clone();
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 800.0])
+        .with_step_dt(0.05)
+        .build_eframe(move |cc| PiccoApp::new(&cc.egui_ctx, vec![dir], false));
+    wait_until(&mut harness, "the folder scan", |app| app.folder_count() == 1);
+    harness.state_mut().open_file_named("b.png");
+    wait_until(&mut harness, "the photo to load", |app| app.viewer_loaded());
+    harness.step();
+    harness.get_by_label("Rotate clockwise (Ctrl+R)").click();
+    harness.step();
+    harness.step();
+    assert!(harness.state().photo_spinning(), "the photo spins");
+    screenshot(&mut harness, "spin");
+    wait_until(&mut harness, "the turned photo", |app| app.viewer_loaded() && !app.photo_spinning());
+    assert!(fixture.ini().contains("rotate=rotate(1)"), "{}", fixture.ini());
+}
+
+#[test]
+fn round_buttons_beside_the_photo_step_through() {
+    let fixture = Fixture::new("side-buttons");
+    let mut harness = harness(&fixture.dir);
+    wait_until(&mut harness, "the folder scan", |app| app.folder_count() == 1);
+    harness.state_mut().open_file_named("b.png");
+    wait_until(&mut harness, "the photo to load", |app| app.viewer_loaded());
+    harness.step();
+    screenshot(&mut harness, "side-buttons");
+    let next = "Next (Right arrow; End for the last)";
+    let previous = "Previous (Left arrow; Home for the first)";
+    harness.get_by_label(next).click();
+    harness.run_steps(2);
+    assert_eq!(harness.state().selected_file(), Some(2));
+    assert!(harness.query_by_label(next).is_none(), "nothing after the last photo");
+    harness.get_by_label(previous).click();
+    harness.run_steps(2);
+    harness.get_by_label(previous).click();
+    harness.run_steps(2);
+    assert_eq!(harness.state().selected_file(), Some(0));
+    assert!(harness.query_by_label(previous).is_none(), "nothing before the first");
 }
 
 #[test]
@@ -549,7 +822,7 @@ fn home_end_and_full_screen_in_viewer() {
     harness.step();
     assert!(harness.state().is_full_screen());
     assert!(harness.query_by_label("File").is_none(), "no menu bar");
-    assert!(harness.query_by_label("⬅ Back to Library").is_none(), "no toolbar");
+    assert!(harness.query_by_label("Back to Library").is_none(), "no toolbar");
     wait_until(&mut harness, "the first photo", |app| app.viewer_loaded());
     harness.get_by_label("Photo");
     screenshot(&mut harness, "full-screen");
@@ -561,9 +834,9 @@ fn home_end_and_full_screen_in_viewer() {
     harness.step();
     assert!(!harness.state().is_full_screen());
     assert!(harness.state().is_viewing());
-    harness.get_by_label("File");
+    harness.get_by_label("Back to Library");
 
-    harness.get_by_label("⛶").click();
+    harness.get_by_label("Full screen (F or F11; Esc to leave)").click();
     harness.step();
     harness.step();
     assert!(harness.state().is_full_screen());
@@ -590,7 +863,7 @@ fn a_star_flies_onto_a_photo_when_starred() {
     double_click(&mut harness, "b.png");
     wait_until(&mut harness, "the photo to load", |app| app.is_viewing() && app.viewer_loaded());
 
-    harness.get_by_label("☆ Star").click();
+    harness.get_by_label("Star").click();
     for frame in 1..=30 {
         harness.step();
         if [4, 6, 8, 14].contains(&frame) {
@@ -602,7 +875,7 @@ fn a_star_flies_onto_a_photo_when_starred() {
     assert!(fixture.ini().contains("star=yes"), "{}", fixture.ini());
 
     // Unstarring makes the badge vanish in smoke, without a flight.
-    harness.get_by_label("★ Starred").click();
+    harness.get_by_label("Starred").click();
     harness.step();
     assert!(!harness.state().star_flying());
     assert!(harness.state().star_puffing());
@@ -615,7 +888,7 @@ fn a_star_flies_onto_a_photo_when_starred() {
     assert!(!harness.state().star_puffing(), "the smoke has cleared");
 
     // Moving to another photo mid-flight drops the flight.
-    harness.get_by_label("☆ Star").click();
+    harness.get_by_label("Star").click();
     harness.step();
     assert!(harness.state().star_flying());
     harness.key_press(Key::ArrowRight);
@@ -850,7 +1123,7 @@ fn context_menus_on_photos_and_folders() {
     harness.step();
     harness.step();
     harness.get_by_label("View and Edit");
-    harness.get_by_label("Star").click();
+    topmost(&harness, "Star").click();
     harness.step();
     assert!(fixture.ini().contains("[b.png]\r\nbackuphash=4242\r\nstar=yes\r\n"), "{}", fixture.ini());
     assert!(!fixture.ini().contains("[a.png]"), "{}", fixture.ini());
@@ -863,7 +1136,7 @@ fn context_menus_on_photos_and_folders() {
     harness.step();
     assert!(harness.query_by_label("View and Edit").is_none());
     screenshot(&mut harness, "context-menu");
-    harness.get_by_label("Star").click();
+    topmost(&harness, "Star").click();
     harness.step();
     assert!(fixture.ini().contains("[a.png]\r\nstar=yes\r\n"), "{}", fixture.ini());
 
@@ -979,8 +1252,10 @@ fn tray_thumbnails_open_the_viewer_and_unhold() {
     harness.get_by_label("Tray: c.png");
     wait_until(&mut harness, "the thumbnails", |app| app.thumbnails_pending() == 0);
     screenshot(&mut harness, "tray-held");
-    // The tray's buttons work on all of it, held or not.
-    harness.get_by_label("Export…").click();
+    // The tray's buttons work on all of it, held or not; the tray is under
+    // the selection bar.
+    let export = harness.get_all_by_label("Export…").max_by(|a, b| a.rect().top().total_cmp(&b.rect().top()));
+    export.expect("the tray's Export").click();
     harness.step();
     harness.step();
     harness.get_by_label("Export 2 pictures");
@@ -1016,13 +1291,77 @@ fn thumbnail_size_by_ctrl_wheel() {
 }
 
 #[test]
+fn the_circle_on_a_thumbnail_selects_it() {
+    let fixture = Fixture::new("check");
+    let mut harness = harness(&fixture.dir);
+    wait_until(&mut harness, "the folder scan", |app| app.folder_count() == 1);
+    harness.get_by_label("a.png").click();
+    harness.step();
+    assert_eq!(harness.state().selected_count(), 1);
+
+    // The circle shows on hover, in the top left corner; a click there adds
+    // the photo to the selection, another takes it out.
+    let b = harness.get_by_label("b.png").rect();
+    let circle = b.left_top() + egui::vec2(19.0, 19.0);
+    click_at(&mut harness, circle);
+    assert_eq!(harness.state().selected_count(), 2);
+    screenshot(&mut harness, "check-circle");
+    click_at(&mut harness, circle);
+    assert_eq!(harness.state().selected_count(), 1);
+    // Elsewhere a click picks just that photo.
+    click_at(&mut harness, b.center());
+    assert_eq!(harness.state().selected_count(), 1);
+    assert_eq!(harness.state().current_name().as_deref(), Some("b.png"));
+}
+
+#[test]
+fn the_selection_bar_works_on_the_selected_photos() {
+    let fixture = Fixture::new("selection-bar");
+    let mut harness = harness(&fixture.dir);
+    wait_until(&mut harness, "the folder scan", |app| app.folder_count() == 1);
+    harness.get_by_label("a.png").click();
+    harness.step();
+    harness.get_by_label("c.png").click_modifiers(Modifiers::COMMAND);
+    harness.run_steps(2);
+    harness.get_by_label("2 photos selected");
+    screenshot(&mut harness, "selection-bar");
+
+    harness.get_by_label("Star").click();
+    harness.step();
+    let ini = fixture.ini();
+    assert!(ini.contains("[a.png]\r\nstar=yes") && ini.contains("[c.png]\r\nstar=yes"), "{ini}");
+    assert!(!ini.contains("[b.png]\r\nbackuphash=4242\r\nstar"), "{ini}");
+    harness.step();
+    harness.get_by_label("Unstar");
+
+    // The slideshow shows just the two, from the current one.
+    // The bar, wider with Unstar, centres itself again first.
+    harness.run_steps(3);
+    harness.get_by_label("Slideshow").click();
+    harness.run_steps(2);
+    assert_eq!(harness.state().slideshow_index(), Some(1));
+    assert_eq!(harness.state().current_name().as_deref(), Some("c.png"));
+    harness.key_press(Key::ArrowRight);
+    harness.run_steps(2);
+    assert_eq!(harness.state().current_name().as_deref(), Some("a.png"), "b is not in the show");
+    harness.key_press(Key::Escape);
+    harness.run_steps(2);
+
+    harness.get_by_label("Clear Selection").click();
+    harness.run_steps(2);
+    assert_eq!(harness.state().selected_count(), 0);
+    assert!(harness.query_by_label("Clear Selection").is_none(), "the bar goes with the selection");
+}
+
+#[test]
 fn drag_a_rectangle_to_select() {
     let fixture = Fixture::new("band");
     let mut harness = harness(&fixture.dir);
     wait_until(&mut harness, "the folder scan", |app| app.folder_count() == 1);
     let (b, c) = (harness.get_by_label("b.png").rect(), harness.get_by_label("c.png").rect());
 
-    // From the empty space below c, up and left into b.
+    // From the empty space below c (alone in the second row), up and left
+    // into b: a, at the left of b, is in the band too.
     let start = c.right_bottom() + egui::vec2(10.0, 30.0);
     harness.drag_at(start);
     harness.step();
@@ -1035,9 +1374,9 @@ fn drag_a_rectangle_to_select() {
     harness.step();
     assert_eq!(harness.state().selected_count(), 2);
 
-    // Ctrl adds the next band to the selection.
-    let a = harness.get_by_label("a.png").rect();
-    let start = a.left_bottom() + egui::vec2(-2.0, 30.0);
+    // Ctrl adds the next band to the selection: from beside c into it.
+    let c = harness.get_by_label("c.png").rect();
+    let start = c.right_top() + egui::vec2(20.0, 10.0);
     harness.event(egui::Event::ModifiersChanged(Modifiers::COMMAND));
     harness.event(egui::Event::PointerButton {
         pos: start,
@@ -1048,10 +1387,10 @@ fn drag_a_rectangle_to_select() {
     harness.step();
     harness.event(egui::Event::PointerMoved(start + egui::vec2(10.0, -10.0)));
     harness.step();
-    harness.event(egui::Event::PointerMoved(a.center()));
+    harness.event(egui::Event::PointerMoved(c.center()));
     harness.step();
     harness.event(egui::Event::PointerButton {
-        pos: a.center(),
+        pos: c.center(),
         button: egui::PointerButton::Primary,
         pressed: false,
         modifiers: Modifiers::COMMAND,
@@ -1226,13 +1565,13 @@ fn only_videos_filter() {
     harness.state_mut().select_folder(0);
     harness.step();
     assert_eq!(harness.state().listing_names().len(), 4);
-    harness.get_by_label("▶").click();
+    harness.get_by_label("Video").click();
     harness.step();
     harness.step();
     assert_eq!(harness.state().listing_names(), ["clip.mp4"]);
     harness.get_by_label("Holiday, 1 video  ·  October 2026");
     assert!(harness.query_by_label("a.png").is_none(), "photos are hidden from the grid too");
-    harness.get_by_label("▶").click();
+    harness.get_by_label("All").click();
     harness.step();
     assert_eq!(harness.state().listing_names().len(), 4);
 }
@@ -1258,32 +1597,33 @@ fn edited_photos_are_marked() {
             .find(|v| v == name || v.starts_with(&format!("{name}\n")))
             .unwrap_or_default()
     };
-    assert_eq!(tooltip(&mut harness, "c.png"), "c.png\nEdited");
+    assert_eq!(tooltip(&mut harness, "c.png"), "c.png\n471 bytes\nEdited");
     screenshot(&mut harness, "badges");
-    assert_eq!(tooltip(&mut harness, "a.png"), "a.png");
+    assert_eq!(tooltip(&mut harness, "a.png"), "a.png\n471 bytes", "no marks to explain");
 }
 
 #[test]
-fn status_bar_tells_about_the_photo_and_the_selection() {
-    let fixture = Fixture::new("status-bar");
+fn messages_float_up_and_thumbnails_tell_name_date_and_size() {
+    let fixture = Fixture::new("toasts");
     let mut harness = harness(&fixture.dir);
     wait_until(&mut harness, "the folder scan", |app| app.folder_count() == 1);
-    assert_eq!(harness.state().status_details_text(), "");
+    // The tooltip of a thumbnail: its name, then the size.
     harness.hover_at(harness.get_by_label("b.png").rect().center());
-    harness.step();
-    let text = harness.state().status_details_text();
-    assert!(text.starts_with("b.png  ·  ") && text.ends_with(" bytes"), "{text}");
+    harness.run_steps(40);
+    harness.get_by_label("b.png\n471 bytes");
 
+    // What a command did floats up in the corner, and goes away by itself.
     harness.get_by_label("a.png").click();
     harness.step();
     harness.get_by_label("c.png").click_modifiers(Modifiers::COMMAND);
     harness.step();
-    harness.remove_cursor();
-    harness.step();
-    harness.step();
-    let text = harness.state().status_details_text();
-    assert!(text.starts_with("2 selected  ·  ") && text.ends_with(" bytes"), "{text}");
-    screenshot(&mut harness, "status-bar");
+    harness.get_by_label("Star").click();
+    harness.run_steps(2);
+    harness.get_by_label("Updated 2 photos");
+    screenshot(&mut harness, "toast");
+    // Four seconds, at 60 frames a second.
+    harness.run_steps(260);
+    assert!(harness.query_by_label("Updated 2 photos").is_none(), "gone after a few seconds");
 }
 
 #[test]
@@ -1344,6 +1684,29 @@ fn the_grid_never_runs_under_the_properties_panel() {
 }
 
 #[test]
+fn all_photos_go_folder_after_folder() {
+    let fixture = Fixture::new("all-photos");
+    std::fs::create_dir_all(fixture.dir.join("more")).unwrap();
+    RgbImage::from_pixel(60, 40, Rgb([200, 200, 0])).save(fixture.dir.join("more/d.png")).unwrap();
+    let mut harness = harness(&fixture.dir);
+    wait_until(&mut harness, "the folder scan", |app| app.folder_count() == 2);
+    harness.get_by_label("All Photos  (4)").click();
+    harness.run_steps(2);
+    assert_eq!(harness.state().listing_names(), ["a.png", "b.png", "c.png", "d.png"]);
+    harness.get_by_label("Picco / All Photos");
+    assert_eq!(harness.state().current_folder_name(), None, "no folder is picked");
+
+    // The viewer goes on from one folder into the next.
+    double_click(&mut harness, "c.png");
+    harness.key_press(Key::ArrowRight);
+    harness.step();
+    assert_eq!(harness.state().current_name().as_deref(), Some("d.png"));
+    harness.key_press(Key::Escape);
+    harness.run_steps(2);
+    harness.get_by_label("Picco / All Photos");
+}
+
+#[test]
 fn settings_come_back_next_time() {
     let fixture = Fixture::new("settings");
     std::fs::create_dir_all(fixture.dir.join("more")).unwrap();
@@ -1371,10 +1734,7 @@ fn settings_come_back_next_time() {
     let ctx = harness.ctx.clone();
     let mut settings = harness.state().settings_for_test(&ctx);
     let sections = settings.get("left_sections").cloned().unwrap_or_default();
-    assert!(
-        sections.contains("timeline=1") && sections.contains("timeline/") && sections.contains("folders=1"),
-        "{sections}"
-    );
+    assert!(sections.contains("timeline=1") && sections.contains("timeline/"), "{sections}");
     assert_eq!(settings.get("info_width").map(String::as_str), Some("280"));
     assert_eq!(settings.get("thumb_size").map(String::as_str), Some("200"));
     assert_eq!(settings.get("folder_tree").map(String::as_str), Some("true"));
@@ -1423,7 +1783,7 @@ fn keyboard_shortcuts_window() {
     let mut harness = harness(&fixture.dir);
     harness.state_mut().show_tray(true);
     wait_until(&mut harness, "the folder scan", |app| app.folder_count() == 1);
-    harness.get_by_label("Help").click();
+    open_menu(&mut harness, "Help");
     harness.step();
     harness.step();
     harness.get_by_label("Keyboard Shortcuts").click();
@@ -1445,7 +1805,7 @@ fn about_window_shows_the_logo() {
     let fixture = Fixture::new("about");
     let mut harness = harness(&fixture.dir);
     wait_until(&mut harness, "the folder scan", |app| app.folder_count() == 1);
-    harness.get_by_label("Help").click();
+    open_menu(&mut harness, "Help");
     harness.step();
     harness.step();
     harness.get_by_label("About Picco").click();
@@ -1465,7 +1825,7 @@ fn light_theme_in_options() {
     let fixture = Fixture::new("theme");
     let mut harness = harness(&fixture.dir);
     wait_until(&mut harness, "the folder scan", |app| app.folder_count() == 1);
-    harness.get_by_label("Tools").click();
+    open_menu(&mut harness, "Tools");
     harness.step();
     harness.step();
     harness.get_by_label("Options…").click();
@@ -1495,6 +1855,18 @@ fn light_theme_in_options() {
     assert!(harness.ctx.global_style().visuals.dark_mode, "the desktop says dark");
     harness.get_by_label("Light").click();
     harness.step();
+
+    // The accent colours the selection at once and is kept.
+    let selection = |harness: &Harness<'_, PiccoApp>| harness.ctx.global_style().visuals.selection.bg_fill;
+    let sky = selection(&harness);
+    harness.get_by_label("Violet").click();
+    harness.step();
+    assert_ne!(selection(&harness), sky, "the violet accent shows");
+    let ctx = harness.ctx.clone();
+    assert_eq!(harness.state().settings_for_test(&ctx).get("accent").map(String::as_str), Some("violet"));
+    harness.get_by_label("Sky").click();
+    harness.step();
+    assert_eq!(selection(&harness), sky);
 
     harness.key_press(Key::Escape);
     harness.step();
@@ -1581,6 +1953,7 @@ fn edit_panel_writes_filters_and_renders_them() {
         assert!(n > 1000, "the green photo is on screen");
     }
 
+    edit_tab(&mut harness, "Effects");
     harness.get_by_label("B&W").click();
     harness.step();
     assert!(fixture.ini().contains("filters=bw=1;\r\n"), "{}", fixture.ini());
@@ -1593,6 +1966,7 @@ fn edit_panel_writes_filters_and_renders_them() {
 
     // Slider changes from the keyboard or accessibility are saved at once and
     // keep editing the same Tuning entry while it is on top of the stack.
+    edit_tab(&mut harness, "Tuning");
     harness.get_by_label("Fill Light").set_value_accesskit(0.5);
     harness.step();
     harness.get_by_label("Shadows").set_value_accesskit(0.1);
@@ -1603,10 +1977,24 @@ fn edit_panel_writes_filters_and_renders_them() {
         fixture.ini()
     );
 
+    harness.run_steps(20);
+    screenshot(&mut harness, "editor-tuning");
+    // Reset takes the sliders' edit away.
+    harness.get_by_label("Reset Sliders").click();
+    harness.step();
+    assert!(fixture.ini().contains("filters=bw=1;\r\n"), "{}", fixture.ini());
+    harness.step();
+    assert!(harness.get_by_label("Reset Sliders").accesskit_node().is_disabled());
+    harness.get_by_label("Fill Light").set_value_accesskit(0.5);
+    harness.step();
+    assert!(fixture.ini().contains("finetune2"), "{}", fixture.ini());
+
+    harness.get_by_label("Undo All").scroll_to_me();
+    harness.run_steps(8);
     harness.get_by_label("Undo").click();
     harness.step();
     assert!(fixture.ini().contains("filters=bw=1;\r\n"), "{}", fixture.ini());
-    harness.get_by_label("Undo All Edits").click();
+    harness.get_by_label("Undo All").click();
     harness.step();
     assert!(!fixture.ini().contains("filters="), "{}", fixture.ini());
     assert!(fixture.ini().contains("backuphash=4242"), "{}", fixture.ini());
@@ -1682,9 +2070,11 @@ fn sliders_preview_on_a_smaller_copy_then_render_in_full() {
     // The working copy: 2560 wide, or the GPU's largest texture.
     assert!(full.x > 1280.0 && (full.x / full.y - 1.5).abs() < 0.01, "{full:?}");
     // A saved edit under the one tried out.
+    edit_tab(&mut harness, "Effects");
     harness.get_by_label("B&W").click();
     harness.step();
     wait_until(&mut harness, "the B&W render", |app| app.viewer_loaded());
+    edit_tab(&mut harness, "Tuning");
 
     // While the slider moves, the picture comes from the smaller copy but
     // is shown as big as the full one.
@@ -1844,7 +2234,14 @@ fn effect_tool_places_center_on_rotated_photo() {
     harness.step();
     wait_until(&mut harness, "the rotated photo", |app| app.viewer_loaded());
 
-    // One-click effects are added at once.
+    // One-click effects are added at once; each shows the photo with it.
+    edit_tab(&mut harness, "Effects");
+    use picco_core::effects::Group;
+    let all =
+        crate::effect_previews::specs(Group::Picasa).chain(crate::effect_previews::specs(Group::Creative)).count();
+    wait_until(&mut harness, "the effect previews", |app| app.effect_preview_count() == all);
+    harness.run_steps(2);
+    screenshot(&mut harness, "effects");
     harness.get_by_label("Sepia").click();
     harness.step();
     assert!(fixture.ini().contains("filters=sepia=1;\r\n"), "{}", fixture.ini());
@@ -1897,6 +2294,7 @@ fn graduated_tint_ends_are_dragged_on_the_photo() {
     harness.key_press(Key::Enter);
     harness.state_mut().open_edit_panel();
     wait_until(&mut harness, "the photo", |app| app.viewer_loaded());
+    edit_tab(&mut harness, "Effects");
     harness.get_by_label("Graduated Tint").click();
     harness.run_steps(4);
     // Full tint down to 0.375 of the height, gone from 0.625: the dashed end
@@ -1912,6 +2310,10 @@ fn graduated_tint_ends_are_dragged_on_the_photo() {
     harness.drop_at(at(0.2, 0.875));
     harness.step();
     screenshot(&mut harness, "graduated-tint");
+    // Its controls keep to the panel (340 wide at the right of 1000).
+    for control in ["Close Editing", "Apply", "From left"] {
+        assert!(harness.get_by_label(control).rect().min.x >= 660.0, "{control} off the panel");
+    }
     harness.key_press(Key::Enter);
     harness.step();
 
@@ -1988,6 +2390,10 @@ fn video_plays_saves_a_frame_and_plays_in_slideshows() {
     wait_until(&mut harness, "the folder scan", |app| app.folder_count() == 1);
     harness.get_by_label("clip.mp4").click();
     harness.step();
+    // Its tile shows how long it is.
+    wait_until(&mut harness, "the thumbnail", |app| app.thumbnails_pending() == 0);
+    assert_eq!(harness.state().current_video_length().map(|d| d.as_secs()), Some(4));
+    screenshot(&mut harness, "video-tile");
     harness.key_press(Key::Enter);
     wait_until(&mut harness, "the first frame", |app| app.player_state().2);
     assert!(!harness.state().player_state().0, "videos open paused");
@@ -1998,7 +2404,9 @@ fn video_plays_saves_a_frame_and_plays_in_slideshows() {
     }
     screenshot(&mut harness, "video-paused");
 
-    harness.get_by_label("Play").click();
+    // The sign over the picture, above the bar's Play.
+    let sign = harness.get_all_by_label("Play").min_by(|a, b| a.rect().top().total_cmp(&b.rect().top()));
+    sign.expect("the play sign").click();
     harness.step();
     assert!(harness.state().player_state().0, "the play button plays at once");
     harness.step();
@@ -2128,6 +2536,9 @@ fn batch_commands_search_and_filters() {
     let ini = fixture.ini();
     assert!(ini.contains("[a.png]\r\nrotate=rotate(1)") && ini.contains("[c.png]\r\nrotate=rotate(1)"), "{ini}");
     assert!(!ini.contains("[b.png]\r\nbackuphash=4242\r\nrotate"), "b.png was not selected: {ini}");
+    // Turned, a and c are tall now: the row is laid out again once they are drawn.
+    wait_until(&mut harness, "the turned thumbnails", |app| app.thumbnails_pending() == 0);
+    harness.run_steps(2);
 
     harness.get_by_label("a.png").click();
     harness.step();
@@ -2177,7 +2588,7 @@ fn save_revert_export_and_rename_from_menus() {
     harness.step();
     let original = std::fs::read(fixture.dir.join("b.png")).unwrap();
 
-    harness.get_by_label("File").click();
+    open_menu(&mut harness, "File");
     harness.step();
     harness.step();
     harness.get_by_label("Save").click();
@@ -2188,7 +2599,7 @@ fn save_revert_export_and_rename_from_menus() {
     let p = saved.get_pixel(5, 5).0;
     assert!(p[0] == p[1] && p[1] == p[2], "saved file is B&W: {p:?}");
 
-    harness.get_by_label("File").click();
+    open_menu(&mut harness, "File");
     harness.step();
     harness.step();
     harness.get_by_label("Revert").click();
@@ -2453,10 +2864,10 @@ fn albums_create_open_add_and_remove() {
     // Add a second photo through Picture > Add to Album.
     harness.get_by_label("c.png").click();
     harness.step();
-    harness.get_by_label("Picture").click();
+    open_menu(&mut harness, "Picture");
     harness.step();
     harness.step();
-    harness.get_by_label("Add to Album").hover();
+    topmost(&harness, "Add to Album").hover();
     harness.step();
     harness.step();
     harness.get_by_label("Trip").click();
@@ -2468,7 +2879,7 @@ fn albums_create_open_add_and_remove() {
     assert_eq!(harness.state().listing_names(), ["a.png", "c.png"]);
     harness.get_by_label("a.png").click();
     harness.step();
-    harness.get_by_label("File").click();
+    open_menu(&mut harness, "File");
     harness.step();
     harness.step();
     harness.get_by_label("Remove from Album").click();
@@ -2525,7 +2936,7 @@ fn tools_duplicates_folder_manager_and_options() {
     let mut harness = harness(&fixture.dir);
     wait_until(&mut harness, "the folder scan", |app| app.folder_count() == 2);
 
-    harness.get_by_label("Tools").click();
+    open_menu(&mut harness, "Tools");
     harness.step();
     harness.step();
     harness.get_by_label("Show Duplicate Files").click();
@@ -2534,7 +2945,7 @@ fn tools_duplicates_folder_manager_and_options() {
     assert!(harness.state().status_text().contains("1 group"), "{}", harness.state().status_text());
     assert_eq!(harness.state().listing_names(), ["a.png", "a again.png"]);
 
-    harness.get_by_label("Tools").click();
+    open_menu(&mut harness, "Tools");
     harness.step();
     harness.step();
     harness.get_by_label("Options…").click();
@@ -2543,7 +2954,7 @@ fn tools_duplicates_folder_manager_and_options() {
     harness.get_by_label("Clear Thumbnail Cache");
     screenshot(&mut harness, "options");
 
-    harness.get_by_label("File").click();
+    open_menu(&mut harness, "File");
     harness.step();
     harness.step();
     harness.get_by_label("Add Folder to Picco…").click();
@@ -2568,7 +2979,7 @@ fn tools_duplicates_folder_manager_and_options() {
     assert_eq!(harness.state().watched_count(), 1);
 
     // Now from the menu of the Folders section.
-    harness.get_by_label("…").click();
+    harness.get_by_label("Tree or list, and order").click();
     harness.step();
     harness.step();
     harness.get_by_label("Add Folder to Picco…").click();
@@ -2626,7 +3037,7 @@ fn create_movie_from_selection() {
     wait_until(&mut harness, "the folder scan", |app| app.folder_count() == 1);
     harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
     harness.step();
-    harness.get_by_label("Create").click();
+    open_menu(&mut harness, "Create");
     harness.step();
     harness.step();
     harness.get_by_label("Movie…").click();
@@ -2662,7 +3073,7 @@ fn picture_collage_previews_saves_and_files_into_album() {
     wait_until(&mut harness, "the folder scan", |app| app.folder_count() == 1);
     harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
     harness.step();
-    harness.get_by_label("Create").click();
+    open_menu(&mut harness, "Create");
     harness.step();
     harness.step();
     harness.get_by_label("Picture Collage…").click();
@@ -2708,8 +3119,10 @@ fn speaks_russian() {
     fixed_dates(&fixture.dir);
     let mut harness = harness(&fixture.dir);
     wait_until(&mut harness, "the folder scan", |app| app.folder_count() == 1);
-    harness.get_by_label("Библиотека");
+    harness.get_by_label("Меню");
     harness.get_by_label("Holiday, 4 фотографии  ·  Октябрь 2026");
+    harness.get_by_label("Меню").click();
+    harness.run_steps(2);
     harness.get_by_label("Файл").click();
     harness.step();
     harness.step();
@@ -2739,7 +3152,7 @@ fn options_switch_animations_and_language() {
     let _english = English;
     let mut harness = harness(&fixture.dir);
     wait_until(&mut harness, "the folder scan", |app| app.folder_count() == 1);
-    harness.get_by_label("Tools").click();
+    open_menu(&mut harness, "Tools");
     harness.step();
     harness.step();
     harness.get_by_label("Options…").click();
@@ -2783,7 +3196,7 @@ fn photo_tray_is_hidden_until_shown() {
     harness.step();
     assert_eq!(harness.state().tray_len(), 0, "Ctrl+H does nothing");
 
-    harness.get_by_label("View").click();
+    open_menu(&mut harness, "View");
     harness.step();
     harness.step();
     harness.get_by_label("Photo Tray").click();
@@ -2827,6 +3240,8 @@ fn filmstrip_stays_put_at_the_last_photos() {
     let mut harness = harness(&fixture.dir);
     wait_until(&mut harness, "the folder scan", |app| app.folder_count() == 1);
     harness.state_mut().open_file_named("f36.png");
+    // The thumbnails take their own shapes as they come.
+    wait_until(&mut harness, "the strip's thumbnails", |app| app.thumbnails_pending() == 0);
     harness.run_steps(3);
     for _ in 0..3 {
         harness.key_press(Key::ArrowRight);
@@ -2936,7 +3351,7 @@ fn stepping_stays_in_the_photos_folder_after_the_ribbon_scrolled_on() {
     harness.step();
     harness.key_press(Key::Enter);
     wait_until(&mut harness, "the photo to load", |app| app.is_viewing() && app.viewer_loaded());
-    harness.get_by_label("1 / 3");
+    harness.get_by_label("1 of 3");
     harness.key_press(Key::ArrowRight);
     harness.step();
     assert_eq!(harness.state().selected_file(), Some(1), "b.png, in the photo's own folder");
@@ -3086,8 +3501,12 @@ fn website_shots() {
     wait_until(&mut harness, "the photo", |app| app.viewer_loaded());
     harness.state_mut().open_edit_panel();
     harness.step();
-    wait_until(&mut harness, "filmstrip", |app| app.thumbnails_pending() == 0);
+    edit_tab(&mut harness, "Tuning");
+    wait_for_label(&mut harness, "Histogram");
     shot(&mut harness, "picco-2");
+    // Out of editing, then out of the viewer.
+    harness.key_press(Key::Escape);
+    harness.step();
     harness.key_press(Key::Escape);
     harness.step();
 
@@ -3106,11 +3525,40 @@ fn website_shots() {
     wait_until(&mut harness, "thumbnails", |app| app.thumbnails_pending() == 0);
     harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
     harness.step();
-    harness.get_by_label("Create").click();
+    open_menu(&mut harness, "Create");
     harness.step();
     harness.step();
     harness.get_by_label("Picture Collage…").click();
     harness.step();
     wait_until(&mut harness, "the collage preview", |app| app.collage_ready());
     shot(&mut harness, "picco-5");
+}
+
+#[test]
+fn edit_panel_keeps_its_width_in_russian_beside_properties() {
+    // First, so the other UI tests wait until English is back.
+    let fixture = Fixture::new("edit-russian");
+    struct English;
+    impl Drop for English {
+        fn drop(&mut self) {
+            crate::i18n::set_language(Some("en"));
+        }
+    }
+    let _english = English;
+    crate::i18n::set_language(Some("ru_RU.UTF-8"));
+    let mut harness = harness(&fixture.dir);
+    wait_until(&mut harness, "the folder scan", |app| app.folder_count() == 1);
+    harness.state_mut().open_file_named("b.png");
+    wait_until(&mut harness, "the photo to load", |app| app.viewer_loaded());
+    harness.step();
+    harness.key_press_modifiers(Modifiers::ALT, Key::Enter);
+    harness.run_steps(3);
+    harness.get_by_label("Правка").click();
+    harness.run_steps(3);
+    // Long words keep to their tab: the panel stays clear of Properties
+    // and is not pushed under the photo.
+    let tabs = ["Основное", "Настройка", "Эффекты"].map(|tab| harness.get_by_label(tab).rect());
+    assert!(tabs[2].max.x <= harness.get_by_label("Свойства").rect().min.x, "{tabs:?}");
+    assert!((tabs[0].width() - tabs[1].width()).abs() < 1.0, "{tabs:?}");
+    screenshot(&mut harness, "edit-russian");
 }

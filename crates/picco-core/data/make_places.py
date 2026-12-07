@@ -11,7 +11,7 @@ The download dir holds, unpacked:
       (public domain, Natural Earth)
 
 The output is zlib-compressed; everything inside is little-endian:
-  b"PICOGEO1"
+  b"PICCOGEO"
   u16 countries, each: str name                (index = GeoNames country)
   u32 cities, each: i32 lat, i32 lon (1e-5 degrees), u8 radius km,
                     u16 country, str name
@@ -99,7 +99,7 @@ def pack_shapes(items):
 
 def main(src, dst):
     codes, names = countries(src)
-    b = b"PICOGEO1" + struct.pack("<H", len(names)) + b"".join(text(n) for n in names)
+    b = b"PICCOGEO" + struct.pack("<H", len(names)) + b"".join(text(n) for n in names)
     places = cities(src, codes)
     b += struct.pack("<I", len(places))
     for lat, lon, radius, country, name in places:

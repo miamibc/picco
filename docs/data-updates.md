@@ -128,6 +128,21 @@ Rebuilds `crates/picco/assets/licenses.txt` (the list in **Help → About**) fro
 `cargo metadata`. Run it after any change of dependencies in `Cargo.toml` or a
 `cargo update`, then commit `licenses.txt`.
 
+## Fonts
+
+```sh
+make fonts
+```
+
+Downloads Inter (the interface font, SIL Open Font License) and the Lucide
+icons (ISC) and puts them, cut down, into `crates/picco/assets/fonts/` with
+their licenses: Inter's Regular, Medium and SemiBold to Latin, Cyrillic, Greek
+and common signs, Lucide to the icons listed in `crates/picco/src/icons.rs`.
+It also sets the right code points there, so a new icon is added as a line
+with its Lucide name and any code point, then `make fonts`. Needs fontTools
+(`pip install fonttools`). The versions are `INTER_VERSION` and
+`LUCIDE_VERSION` in the `Makefile`.
+
 ## Agreement of fields across metadata kinds (the "!" badge)
 
 A photo can store the same thing — a title, an author, a date — in EXIF, XMP,

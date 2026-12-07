@@ -3,7 +3,9 @@
 //! The photo is decoded once into a working copy; edits are then rendered
 //! from that copy in the background, so slider changes preview quickly.
 
+use crate::effect_previews::{self, EffectPreviews};
 use crate::grid;
+use crate::icons;
 use crate::info;
 use crate::player::{Player, PlayerAction};
 use crate::star;
@@ -37,6 +39,15 @@ const MIN_ZOOM: f32 = 0.3;
 
 /// Wheel travel, in points, that moves to the next or previous photo.
 const WHEEL_STEP: f32 = 40.0;
+/// The round Previous and Next buttons beside the photo: their radius, how
+/// far in from the stage's edges, and the room they keep free beside a
+/// fitted photo.
+const SIDE_RADIUS: f32 = 22.0;
+const SIDE_INSET: f32 = 20.0;
+const SIDE_ROOM: f32 = 88.0;
+/// The edit panel's width, and the margin a fitted photo keeps beside it.
+const EDIT_PANEL_WIDTH: f32 = 340.0;
+const EDIT_MARGIN: egui::Vec2 = egui::vec2(40.0, 24.0);
 
 pub enum ViewerAction {
     Previous,
@@ -51,6 +62,16 @@ pub enum ViewerAction {
     SetCaption(Option<String>),
     SetFilters(FilterStack),
     Slideshow,
+    /// Delete: to the trash (or out of the album), then on to the next photo.
+    Delete,
+    /// Show or hide the Properties panel (Alt+Enter).
+    ToggleInfo,
+    Export,
+    OpenInEditor,
+    LocateOnDisk,
+    /// Writes the edits into the file, the original kept; or into a copy.
+    Save,
+    SaveCopy,
     /// A new file was created in the folder (a saved video frame).
     FileAdded(PathBuf),
     Status(String),
@@ -121,6 +142,39 @@ type KeptRenders = Arc<Mutex<[Vec<KeptRender>; 2]>>;
 /// How many pictures are kept for each copy.
 const KEPT: usize = 4;
 
+/// A photo turning a quarter after Rotate. Until the turned picture is
+/// made, the one on screen before it spins into its place.
+struct Spin {
+    path: PathBuf,
+    texture: egui::TextureHandle,
+    /// The render key of `texture`; a picture with another one is the
+    /// turned photo.
+    key: String,
+    /// The photo's size, as `shown_size` gives it for `texture`.
+    size: egui::Vec2,
+    /// Quarter turns from the picture in `texture`: where the spin starts
+    /// (past zero when Rotate came again mid-turn) and where it ends.
+    from: f32,
+    to: f32,
+    started: f64,
+}
+
+impl Spin {
+    /// Quarter turns from the picture in `texture` at `now`.
+    fn at(&self, now: f64) -> f32 {
+        self.from + (self.to - self.from) * crate::player::spun(self.started, now)
+    }
+}
+
+/// The tabs of the edit panel.
+#[derive(Default, Clone, Copy, PartialEq)]
+enum EditTab {
+    #[default]
+    Basic,
+    Tuning,
+    Effects,
+}
+
 /// How the photo is zoomed; the user picks it, and it stays from photo to photo.
 #[derive(Default, Clone, Copy, PartialEq)]
 enum ZoomMode {
@@ -133,8 +187,9 @@ enum ZoomMode {
     Custom,
 }
 
-/// Room Fit, 1:1 and the zoom slider with its value take in the bar.
-const ZOOM_CONTROLS_WIDTH: f32 = 280.0;
+/// Room under the photo for the floating bar, and how far up it floats.
+const BAR_ROOM: f32 = 80.0;
+const BAR_LIFT: f32 = 20.0;
 
 #[derive(Default)]
 pub struct Viewer {
@@ -162,7 +217,13 @@ pub struct Viewer {
     caption_for: Option<PathBuf>,
     /// Uncommitted edits while a slider is being dragged.
     draft: Option<(PathBuf, FilterStack)>,
-    show_edit_panel: bool,
+    editing: bool,
+    /// The edit panel's tab, kept from photo to photo.
+    edit_tab: EditTab,
+    /// The levels of the photo with its edits, for the Tuning tab.
+    levels: crate::info::Levels,
+    /// The photo with each effect, for the Effects tab.
+    effect_previews: EffectPreviews,
     /// The open Crop or Straighten tool and the file it belongs to.
     tool: Option<(PathBuf, Tool)>,
     player: Player,
@@ -205,6 +266,16 @@ pub struct Viewer {
     star_puff: Option<star::Puff>,
     /// The space the photo or video is shown in.
     photo_area: Option<egui::Rect>,
+    /// The photo turning after Rotate.
+    spin: Option<Spin>,
+    /// The whole stage, the floating bar's too, last frame.
+    stage: Option<egui::Rect>,
+    /// Where in the listing the photo is, on the bar; the filmstrip shows
+    /// it when it is there.
+    pub counter_on_bar: bool,
+    /// How wide the floating bar is with its words; narrower than that,
+    /// some go.
+    bar_width: f32,
     /// Starring shows no flying star (Options > Animations off).
     pub still: bool,
     /// The photo's thumbnail, with its edits, shown until the photo is ready.
@@ -219,6 +290,9 @@ impl Viewer {
         let action = self.show_photo(ui, file, position);
         let now = ui.input(|i| i.time);
         let Some(area) = self.photo_area else { return action };
+        if let Some(ViewerAction::Rotate(turns)) = action {
+            self.start_spin(now, file, turns);
+        }
         if matches!(action, Some(ViewerAction::ToggleStar)) && !self.still {
             if file.meta.star {
                 self.star_flight = None;
@@ -295,33 +369,49 @@ impl Viewer {
         }
         let mut action = None;
 
-        if !self.full_screen {
-            egui::Panel::bottom("viewer_tools").show(ui, |ui| {
-                if let Some(a) = self.toolbar(ui, file, position) {
-                    action = Some(a);
-                }
-            });
-            egui::Panel::top("viewer_info").show(ui, |ui| self.info_line(ui, file));
+        if self.full_screen {
+            self.show_original = false;
+        } else {
+            let p = crate::theme::palette(ui);
+            let frame =
+                crate::theme::stage_frame(&p).inner_margin(egui::Margin { left: 16, right: 16, top: 2, bottom: 12 });
+            if !self.is_editing(file) {
+                egui::Panel::bottom("viewer_caption").frame(frame).show_separator_line(false).show(ui, |ui| {
+                    if let Some(a) = self.caption_field(ui, file) {
+                        action = Some(a);
+                    }
+                });
+            }
+            if let Some(a) = self.floating_bar(ui, file, position) {
+                action = Some(a);
+            }
         }
         if file.kind == MediaKind::Video {
             // Videos get the player instead of the photo editor.
             self.player.still = self.still;
-            let player_action = self.player.show(ui, file);
+            self.player.bottom_room = if self.full_screen { 0.0 } else { BAR_ROOM };
+            let mut player_action = self.player.show(ui, file).map(from_player);
             self.photo_area = self.player.area();
+            self.stage = self.photo_area.map(|a| a.with_max_y(a.max.y + self.player.bottom_room));
             if let Some(area) = self.photo_area {
                 self.paint_star_badge(ui, area, file.meta.star);
+                if !self.full_screen {
+                    player_action = player_action.or(self.side_buttons(ui, area, position));
+                }
             }
-            return action.or(player_action.map(from_player)).or_else(|| self.navigation_keys(ui, file));
+            return action.or(player_action).or_else(|| self.navigation_keys(ui, file));
         }
         self.player.stop();
-        if !self.full_screen && (self.show_edit_panel || self.tool.is_some()) {
-            egui::Panel::left("edit_panel").resizable(false).default_size(240.0).show(ui, |ui| {
-                egui::ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| {
+        if !self.full_screen && self.is_editing(file) {
+            let frame = crate::theme::panel_frame(&crate::theme::palette(ui)).inner_margin(14);
+            egui::Panel::right("edit_panel").resizable(false).exact_size(EDIT_PANEL_WIDTH).frame(frame).show(
+                ui,
+                |ui| {
                     if let Some(a) = self.edit_panel(ui, file) {
                         action = Some(a);
                     }
-                });
-            });
+                },
+            );
         }
         // Until the app saves the new edits, they are what to show; else the
         // picture before them would be rendered for a moment.
@@ -332,7 +422,7 @@ impl Viewer {
         let meta = self.effective_meta(file);
         self.update_rendering(ui.ctx(), file, &meta);
         self.update_original(ui.ctx(), file);
-        let picture_action = egui::CentralPanel::no_frame().show(ui, |ui| self.picture(ui, &meta)).inner;
+        let picture_action = egui::CentralPanel::no_frame().show(ui, |ui| self.picture(ui, &meta, position)).inner;
         self.update_detail(ui.ctx(), file, &meta);
         if action.is_none() && picture_action.is_some() {
             return picture_action;
@@ -389,6 +479,10 @@ impl Viewer {
                 return self.redo(file);
             }
         }
+        if self.editing && !self.full_screen && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.editing = false;
+            return None;
+        }
         ui.input(|i| {
             let f = i.key_pressed(egui::Key::F) && i.modifiers.is_none();
             if f || i.key_pressed(egui::Key::F11) || (self.full_screen && i.key_pressed(egui::Key::Escape)) {
@@ -405,6 +499,8 @@ impl Viewer {
                 Some(ViewerAction::Next)
             } else if i.key_pressed(egui::Key::S) && i.modifiers.is_none() {
                 Some(ViewerAction::ToggleStar)
+            } else if i.key_pressed(egui::Key::Delete) && i.modifiers.is_none() {
+                Some(ViewerAction::Delete)
             } else if i.key_pressed(egui::Key::R) && i.modifiers.command {
                 Some(ViewerAction::Rotate(if i.modifiers.shift { -1 } else { 1 }))
             } else {
@@ -413,87 +509,199 @@ impl Viewer {
         })
     }
 
-    fn toolbar(&mut self, ui: &mut egui::Ui, file: &MediaFile, position: (usize, usize)) -> Option<ViewerAction> {
+    /// The bar floating over the bottom of the stage: star, rotations, Edit,
+    /// slideshow, where in the listing, Original and the zoom. Where the
+    /// stage was last frame, so Original holds before the photo is drawn.
+    fn floating_bar(&mut self, ui: &mut egui::Ui, file: &MediaFile, position: (usize, usize)) -> Option<ViewerAction> {
+        let Some(stage) = self.stage else {
+            self.show_original = false;
+            return None;
+        };
+        let p = crate::theme::palette(ui);
+        let compact = stage.width() - 40.0 < self.bar_width;
+        let shade = if ui.visuals().dark_mode { 120 } else { 36 };
+        let frame = egui::Frame::new()
+            .fill(p.float)
+            .stroke(egui::Stroke::new(1.0, p.float_line))
+            .corner_radius(crate::theme::FLOAT_RADIUS)
+            .inner_margin(6)
+            .shadow(egui::Shadow {
+                offset: [0, 14],
+                blur: 40,
+                spread: 0,
+                color: egui::Color32::from_black_alpha(shade),
+            });
         let mut action = None;
-        // Wraps onto a second row where the window is too narrow for it all,
-        // rather than running under the Properties panel.
-        ui.horizontal_wrapped(|ui| {
-            if ui.button(tr!("⬅ Back to Library")).on_hover_text("Esc").clicked() {
-                action = Some(ViewerAction::Close);
-            }
-            // Greyed out for videos rather than hidden, so the bar does not jump.
-            let photo = file.kind != MediaKind::Video;
-            if ui
-                .add_enabled(photo, egui::Button::selectable(photo && self.show_edit_panel, tr!("Edit")))
-                .on_hover_text(tr!("Show the edit panel"))
-                .on_disabled_hover_text(tr!("Videos are not edited in Picco"))
-                .clicked()
-            {
-                self.show_edit_panel = !self.show_edit_panel;
-            }
-            if ui.button(tr!("▶ Slideshow")).on_hover_text("Ctrl+4").clicked() {
-                action = Some(ViewerAction::Slideshow);
-            }
-            if ui.button("⛶").on_hover_text(tr!("Full screen (F or F11; Esc to leave)")).clicked() {
-                action = Some(ViewerAction::FullScreen(true));
-            }
-            ui.separator();
-            if ui.button("◀").on_hover_text(tr!("Previous (Left arrow; Home for the first)")).clicked() {
-                action = Some(ViewerAction::Previous);
-            }
-            ui.label(format!("{} / {}", position.0 + 1, position.1));
-            if ui.button("▶").on_hover_text(tr!("Next (Right arrow; End for the last)")).clicked() {
-                action = Some(ViewerAction::Next);
-            }
-            ui.separator();
-            let star = if file.meta.star { tr!("★ Starred") } else { tr!("☆ Star") };
-            let button = ui.button(star).on_hover_text("S");
-            self.star_button = Some(button.rect);
-            if button.clicked() {
-                action = Some(ViewerAction::ToggleStar);
-            }
-            if ui.button("⟲").on_hover_text(tr!("Rotate counterclockwise (Ctrl+Shift+R)")).clicked() {
-                action = Some(ViewerAction::Rotate(-1));
-            }
-            if ui.button("⟳").on_hover_text(tr!("Rotate clockwise (Ctrl+R)")).clicked() {
-                action = Some(ViewerAction::Rotate(1));
-            }
-            // Shown before the photo is ready too, so the bar keeps its rows.
-            if file.kind != MediaKind::Video && self.tool.is_none() {
-                let ready = self.texture.is_some();
-                let edited = ready && !file.meta.filters.0.is_empty();
+        let bar = egui::Area::new(egui::Id::unique("viewer bar"))
+            .pivot(egui::Align2::CENTER_BOTTOM)
+            .fixed_pos(egui::pos2(stage.center().x, stage.bottom() - BAR_LIFT))
+            .show(ui.ctx(), |ui| {
+                frame.show(ui, |ui| {
+                    let row = egui::Layout::left_to_right(egui::Align::Center);
+                    ui.allocate_ui_with_layout(egui::vec2(0.0, 38.0), row, |ui| {
+                        action = self.bar_buttons(ui, file, position, compact);
+                    })
+                    .response
+                })
+            });
+        if !compact {
+            self.bar_width = bar.response.rect.width();
+        }
+        action
+    }
+
+    fn bar_buttons(
+        &mut self,
+        ui: &mut egui::Ui,
+        file: &MediaFile,
+        position: (usize, usize),
+        compact: bool,
+    ) -> Option<ViewerAction> {
+        let p = crate::theme::palette(ui);
+        let mut action = None;
+        ui.spacing_mut().item_spacing.x = 2.0;
+        let divider = |ui: &mut egui::Ui| {
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(13.0, 22.0), egui::Sense::hover());
+            ui.painter().vline(rect.center().x, rect.y_range(), egui::Stroke::new(1.0, p.float_line));
+        };
+        if self.is_editing(file) {
+            // Held down, the photo without its edits; then the zoom.
+            let held = std::mem::take(&mut self.show_original);
+            if self.tool.is_none() {
+                let edited = self.texture.is_some() && !file.meta.filters.0.is_empty();
+                let label = if held { tr!("Original") } else { tr!("Hold for Original") };
+                // As wide as the longer of its two words, so it keeps its
+                // size when pressed and the bar does not jump.
+                let font = egui::TextStyle::Button.resolve(ui.style());
+                let words = |text: &str| {
+                    ui.painter().layout_no_wrap(text.to_owned(), font.clone(), egui::Color32::WHITE).size().x
+                };
+                let spacing = ui.spacing();
+                let width = icons::SIZE
+                    + spacing.icon_spacing
+                    + 2.0 * spacing.button_padding.x
+                    + words(tr!("Original")).max(words(tr!("Hold for Original")));
+                let button = egui::Button::new((icons::atom(icons::COMPARE), label)).frame_when_inactive(false);
                 let button = ui
-                    .add_enabled(edited, egui::Button::new(tr!("Original")))
+                    .add_enabled(edited, button.min_size(egui::vec2(width.ceil(), 36.0)))
                     .on_hover_text(tr!("Hold to see the photo without its edits (or hold \\)"))
                     .on_disabled_hover_text(tr!("No edits to compare with"));
                 let key_held = !ui.ctx().egui_wants_keyboard_input() && ui.input(|i| i.key_down(egui::Key::Backslash));
                 self.show_original = edited && (button.is_pointer_button_down_on() || key_held);
-                ui.separator();
-                // Fit, 1:1 and the slider stay together on one row.
-                if ui.available_size_before_wrap().x < ZOOM_CONTROLS_WIDTH {
-                    ui.end_row();
-                }
-                self.zoom_controls(ui, ready);
-            } else {
-                self.show_original = false;
+                divider(ui);
             }
-            if file.kind == MediaKind::Video
-                && ui
-                    .button(tr!("Save Frame as Photo"))
-                    .on_hover_text(tr!("Save the frame on screen next to the video"))
-                    .clicked()
-            {
-                action = self.player.save_frame(file.meta.rotate).map(from_player);
-            }
-            ui.separator();
-            // The caption takes the rest of the row, else a row of its own.
-            if ui.available_size_before_wrap().x < 200.0 {
-                ui.end_row();
-            }
+            let percent = self.zoom.unwrap_or(self.fit_zoom) * 100.0;
+            ui.add_space(4.0);
+            ui.label(egui::RichText::new(format!("{percent:.0}%")).color(p.text_soft));
+            ui.add_space(6.0);
+            return None;
+        }
+        let square = egui::vec2(38.0, 38.0);
+        let icon_button = |ui: &mut egui::Ui, icon: egui::Atom<'static>, name: &str| {
+            icons::named(ui.add(egui::Button::new(icon).frame_when_inactive(false).min_size(square)), name)
+        };
+        let (icon, name) = if file.meta.star {
+            (icons::atom_in(icons::STAR, p.star), tr!("Starred"))
+        } else {
+            (icons::atom(icons::STAR), tr!("Star"))
+        };
+        let star = icon_button(ui, icon, name);
+        self.star_button = Some(star.rect);
+        if star.on_hover_text("S").clicked() {
+            action = Some(ViewerAction::ToggleStar);
+        }
+        if icon_button(ui, icons::atom(icons::ROTATE_LEFT), tr!("Rotate counterclockwise (Ctrl+Shift+R)")).clicked() {
+            action = Some(ViewerAction::Rotate(-1));
+        }
+        if icon_button(ui, icons::atom(icons::ROTATE_RIGHT), tr!("Rotate clockwise (Ctrl+R)")).clicked() {
+            action = Some(ViewerAction::Rotate(1));
+        }
+        divider(ui);
+        // Greyed out for videos rather than hidden, so the bar does not jump.
+        let photo = file.kind != MediaKind::Video;
+        let ink = p.on_accent;
+        let edit = if compact {
+            egui::Button::new(icons::atom_in(icons::EDIT, ink))
+        } else {
+            let words = egui::RichText::new(tr!("Edit")).font(crate::theme::weight(crate::theme::SEMIBOLD, 13.0));
+            egui::Button::new((icons::atom_in(icons::EDIT, ink), words.color(ink)))
+        };
+        let edit = ui
+            .add_enabled(photo, edit.fill(p.accent).min_size(square))
+            .on_hover_text(tr!("Show the edit panel"))
+            .on_disabled_hover_text(tr!("Videos are not edited in Picco"));
+        let edit = if compact { icons::named(edit, tr!("Edit")) } else { edit };
+        if edit.clicked() {
+            self.editing = true;
+        }
+        let slideshow = if compact {
+            egui::Button::new(icons::atom(icons::PLAY))
+        } else {
+            egui::Button::new((icons::atom(icons::PLAY), tr!("Slideshow")))
+        };
+        let slideshow = ui.add(slideshow.frame_when_inactive(false).min_size(square)).on_hover_text("Ctrl+4");
+        let slideshow = if compact { icons::named(slideshow, tr!("Slideshow")) } else { slideshow };
+        if slideshow.clicked() {
+            action = Some(ViewerAction::Slideshow);
+        }
+        divider(ui);
+        if !compact && self.counter_on_bar {
+            ui.label(egui::RichText::new(counter(position)).color(p.text_soft));
+            ui.add_space(6.0);
+        }
+        if file.kind != MediaKind::Video {
+            self.original_and_zoom(ui, file);
+        } else {
+            self.show_original = false;
+        }
+        if file.kind == MediaKind::Video
+            && ui
+                .add(egui::Button::new(tr!("Save Frame as Photo")).frame_when_inactive(false))
+                .on_hover_text(tr!("Save the frame on screen next to the video"))
+                .clicked()
+        {
+            action = self.player.save_frame(file.meta.rotate).map(from_player);
+        }
+        action
+    }
+
+    /// Original, held down to compare, and the zoom; none while a tool is open.
+    fn original_and_zoom(&mut self, ui: &mut egui::Ui, file: &MediaFile) {
+        self.show_original = false;
+        if self.tool.is_some() {
+            return;
+        }
+        let ready = self.texture.is_some();
+        let edited = ready && !file.meta.filters.0.is_empty();
+        let button = ui
+            .add_enabled(edited, egui::Button::new(tr!("Original")).frame_when_inactive(false))
+            .on_hover_text(tr!("Hold to see the photo without its edits (or hold \\)"))
+            .on_disabled_hover_text(tr!("No edits to compare with"));
+        let key_held = !ui.ctx().egui_wants_keyboard_input() && ui.input(|i| i.key_down(egui::Key::Backslash));
+        self.show_original = edited && (button.is_pointer_button_down_on() || key_held);
+        self.zoom_controls(ui, ready);
+    }
+
+    /// The caption under the photo, saved on Enter or when it loses focus;
+    /// see-through until it is clicked into.
+    fn caption_field(&mut self, ui: &mut egui::Ui, file: &MediaFile) -> Option<ViewerAction> {
+        let mut action = None;
+        let p = crate::theme::palette(ui);
+        let id = ui.scope_id().with("caption");
+        let focused = ui.memory(|m| m.has_focus(id));
+        ui.vertical_centered(|ui| {
+            let visuals = ui.visuals_mut();
+            visuals.widgets.inactive.bg_stroke = egui::Stroke::NONE;
+            visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1.0, p.float_line);
+            visuals.selection.stroke = egui::Stroke::new(1.0, p.float_line);
             let edit = ui.add(
                 egui::TextEdit::singleline(&mut self.caption)
+                    .id(id)
                     .hint_text(tr!("Add a caption. Future you will thank you."))
-                    .desired_width(ui.available_size_before_wrap().x),
+                    .align(egui::Align2::CENTER_CENTER)
+                    .background_color(if focused { p.field } else { egui::Color32::TRANSPARENT })
+                    .margin(egui::Margin::symmetric(12, 8))
+                    .desired_width(ui.available_width().min(560.0)),
             );
             let committed = edit.lost_focus() || (edit.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
             let caption = Some(self.caption.trim().to_owned()).filter(|c| !c.is_empty());
@@ -504,10 +712,116 @@ impl Viewer {
         action
     }
 
-    /// Name, date taken, pixel size and file size, like the line above the
-    /// photo in Picasa.
-    fn info_line(&self, ui: &mut egui::Ui, file: &MediaFile) {
-        let mut parts = vec![file.name()];
+    /// The bar over the photo: back to the photos it is one of (`back`, a
+    /// folder's or album's name), the file's name and facts, then Properties
+    /// (`info_open` when shown), full screen and more; `delete` names what
+    /// Delete does here.
+    pub fn header(
+        &self,
+        ui: &mut egui::Ui,
+        file: &MediaFile,
+        back: &str,
+        info_open: bool,
+        delete: &str,
+    ) -> Option<ViewerAction> {
+        let mut action = None;
+        let square = egui::vec2(36.0, 36.0);
+        ui.horizontal(|ui| {
+            ui.set_min_height(40.0);
+            let button = egui::Button::new((icons::atom(icons::ARROW_LEFT), back)).frame_when_inactive(false);
+            let response = ui.add(button.min_size(egui::vec2(0.0, 36.0)));
+            let name = tr!("Back to Library");
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+            if response.on_hover_text(format!("{name} (Esc)")).clicked() {
+                action = Some(ViewerAction::Close);
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 2.0;
+                let more = egui::Button::new(icons::atom(icons::MORE)).frame_when_inactive(false).min_size(square);
+                let (response, _) = egui::containers::menu::MenuButton::from_button(more).ui(ui, |ui| {
+                    if ui.button(tr!("Export to Folder…")).on_hover_text("Ctrl+Shift+S").clicked() {
+                        action = Some(ViewerAction::Export);
+                    }
+                    if ui.button(tr!("Open in Editor")).on_hover_text("Ctrl+Shift+O").clicked() {
+                        action = Some(ViewerAction::OpenInEditor);
+                    }
+                    if ui.button(tr!("Locate on Disk")).on_hover_text("Ctrl+Enter").clicked() {
+                        action = Some(ViewerAction::LocateOnDisk);
+                    }
+                    ui.separator();
+                    if ui.button(delete).on_hover_text("Delete").clicked() {
+                        action = Some(ViewerAction::Delete);
+                    }
+                });
+                icons::named(response, tr!("More"));
+                let full =
+                    egui::Button::new(icons::atom(icons::FULL_SCREEN)).frame_when_inactive(false).min_size(square);
+                if icons::named(ui.add(full), tr!("Full screen (F or F11; Esc to leave)")).clicked() {
+                    action = Some(ViewerAction::FullScreen(true));
+                }
+                let info = egui::Button::selectable(info_open, icons::atom(icons::INFO)).min_size(square);
+                if icons::named(ui.add(info), tr!("Properties and tags (Alt+Enter)")).clicked() {
+                    action = Some(ViewerAction::ToggleInfo);
+                }
+                // The name and the facts, in the middle of what is left; one
+                // line for screen readers, as Picasa's line above the photo.
+                let facts = self.facts(file);
+                let spoken = std::iter::once(file.name()).chain(facts.iter().cloned()).collect::<Vec<_>>();
+                title(ui, &file.name(), &facts.join("  ·  "), &spoken.join("   ·   "), file);
+            });
+        });
+        action
+    }
+
+    /// The bar over the photo while editing: back to viewing, the file's name
+    /// and how many edits it has, Undo and Redo.
+    pub fn edit_header(&mut self, ui: &mut egui::Ui, file: &MediaFile) -> Option<ViewerAction> {
+        let mut action = None;
+        let square = egui::vec2(36.0, 36.0);
+        ui.horizontal(|ui| {
+            ui.set_min_height(40.0);
+            let back = egui::Button::new((icons::atom(icons::ARROW_LEFT), tr!("Back to Viewer")));
+            if ui.add(back.frame_when_inactive(false).min_size(egui::vec2(0.0, 36.0))).on_hover_text("Esc").clicked() {
+                self.editing = false;
+                self.draft = None;
+                action = self.finish_tool(ToolAction::Cancel, file);
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 2.0;
+                let free = self.tool.is_none();
+                let history = [
+                    (icons::REDO, tr!("Redo"), tr!("Bring the edit back (Ctrl+Y)"), free && !self.redo.is_empty()),
+                    (
+                        icons::UNDO,
+                        tr!("Undo"),
+                        tr!("Remove the last edit (Ctrl+Z)"),
+                        free && !file.meta.filters.0.is_empty(),
+                    ),
+                ];
+                for (icon, name, hint, enabled) in history {
+                    let button = egui::Button::new(icons::atom(icon)).frame_when_inactive(false).min_size(square);
+                    let response = ui.add_enabled(enabled, button);
+                    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, name));
+                    if response.on_hover_text(hint).clicked() {
+                        action = if icon == icons::UNDO { self.undo(file) } else { self.redo(file) };
+                    }
+                }
+                let count = file.meta.filters.0.len();
+                let status = if count == 0 {
+                    tr!("No edits").to_owned()
+                } else {
+                    tr!("Edits: {n} · file unchanged", n = count)
+                };
+                title(ui, &file.name(), &status, &format!("{}   ·   {status}", file.name()), file);
+            });
+        });
+        action
+    }
+
+    /// Date taken, pixel size and file size, like the line above the photo
+    /// in Picasa.
+    fn facts(&self, file: &MediaFile) -> Vec<String> {
+        let mut parts = Vec::new();
         parts.push(match &file.taken {
             Some(taken) => crate::i18n::date_label(taken),
             None => tr!("file date {date}", date = crate::i18n::date_label(&file.sort_date())),
@@ -527,7 +841,7 @@ impl Viewer {
             });
         }
         parts.push(info::human_size(file.size));
-        ui.label(egui::RichText::new(parts.join("   ·   ")).weak()).on_hover_text(file.path.display().to_string());
+        parts
     }
 
     /// The photo's size in pixels as edited, and its original size when a crop
@@ -555,8 +869,7 @@ impl Viewer {
     }
 
     /// Fit, 1:1 and the zoom in percent as one switch of three, then the
-    /// zoom slider; greyed out until the photo is `ready`. About
-    /// [`ZOOM_CONTROLS_WIDTH`] wide.
+    /// zoom slider; greyed out until the photo is `ready`.
     fn zoom_controls(&mut self, ui: &mut egui::Ui, ready: bool) {
         let fit = self.fit_zoom.max(0.01);
         let current = self.zoom.unwrap_or(fit);
@@ -682,6 +995,24 @@ impl Viewer {
     }
 
     fn edit_panel(&mut self, ui: &mut egui::Ui, file: &MediaFile) -> Option<ViewerAction> {
+        // The heading, and a cross that closes the panel as Back to Viewer does.
+        let mut close = false;
+        ui.horizontal(|ui| {
+            ui.heading(tr!("Edit"));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let button = ui
+                    .add(egui::Button::new(icons::atom(icons::X)).frame_when_inactive(false))
+                    .on_hover_cursor(egui::CursorIcon::PointingHand);
+                button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Close Editing"));
+                close = button.on_hover_text(tr!("Back to Viewer (Esc)")).clicked();
+            });
+        });
+        ui.add_space(6.0);
+        if close {
+            self.editing = false;
+            self.draft = None;
+            return self.finish_tool(ToolAction::Cancel, file);
+        }
         let image_px = self.texture.as_ref().map_or(egui::vec2(1.0, 1.0), |(key, t)| self.shown_size(key, t));
         let tool_action = match &mut self.tool {
             Some((_, Tool::Crop(crop))) => {
@@ -697,134 +1028,254 @@ impl Viewer {
         if let Some(tool_action) = tool_action {
             return tool_action.and_then(|a| self.finish_tool(a, file));
         }
+        self.edit_tabs(ui);
+        ui.add_space(4.0);
+        let saved = egui::Panel::bottom("edit_footer")
+            .frame(egui::Frame::new().inner_margin(egui::Margin { left: 0, right: 0, top: 12, bottom: 0 }))
+            .show(ui, |ui| save_buttons(ui, !file.meta.filters.0.is_empty()))
+            .inner;
+        let action =
+            egui::ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| self.edit_body(ui, file)).inner;
+        action.or(saved)
+    }
 
-        let committed = file.meta.filters.clone();
-        let mut stack = self.draft.as_ref().map_or_else(|| committed.clone(), |(_, s)| s.clone());
-        let mut commit = false;
-
-        ui.heading(tr!("Basic Fixes"));
-        ui.horizontal_wrapped(|ui| {
-            if ui.button(tr!("Crop")).clicked() {
-                self.draft = None;
-                self.tool = Some((file.path.clone(), Tool::Crop(CropTool::new(self.crop_shape))));
-            }
-            if ui.button(tr!("Straighten")).clicked() {
-                self.draft = None;
-                self.tool = Some((file.path.clone(), Tool::Straighten { amount: 0.0 }));
-            }
-            for (label, id) in [
-                (tr!("I'm Feeling Lucky"), "enhance"),
-                (tr!("Auto Contrast"), "autolight"),
-                (tr!("Auto Color"), "autocolor"),
-            ] {
-                if ui.button(label).clicked() {
-                    stack.0.push(Filter::effect(id, []));
-                    commit = true;
-                }
-            }
-        });
-
-        ui.separator();
-        ui.heading(tr!("Tuning"));
-        // The sliders edit the newest Tuning edit while it is on top of the
-        // stack; after any other edit they start a new one, as Picasa does.
-        let on_top = stack.0.last().is_some_and(|f| f.id == "finetune2");
-        let current = stack.0.last().filter(|_| on_top);
-        let mut values = [0usize, 1, 2, 4].map(|i| current.and_then(|f| f.float(i)).unwrap_or(0.0));
-        let neutral = current.and_then(|f| f.color(3)).unwrap_or(0);
-        let mut changed = false;
-        for (value, (label, range)) in values.iter_mut().zip([
-            (tr!("Fill Light"), 0.0..=1.0),
-            (tr!("Highlights"), 0.0..=0.48),
-            (tr!("Shadows"), 0.0..=0.48),
-            (tr!("Color Temperature"), -1.0..=1.0),
-        ]) {
-            let response = ui.add(egui::Slider::new(value, range).text(label).show_value(false));
-            changed |= response.changed();
-            // Save when a drag ends, or right away for keyboard and accessibility changes.
-            commit |= response.drag_stopped() || (response.changed() && !response.dragged());
-        }
-        if changed {
-            let [fill, highlights, shadows, temperature] = values;
-            let tuning = Filter::effect(
-                "finetune2",
-                [
-                    Value::Float(fill),
-                    Value::Float(highlights),
-                    Value::Float(shadows),
-                    Value::Color(neutral),
-                    Value::Float(temperature),
-                ],
-            );
-            match stack.0.last_mut() {
-                Some(last) if on_top => *last = tuning,
-                _ => stack.0.push(tuning),
-            }
-        }
-
-        ui.separator();
-        ui.heading(tr!("Effects"));
-        let mut open_effect = None;
-        ui.horizontal_wrapped(|ui| {
-            for spec in effects::SPECS.iter().filter(|s| s.group == Group::Picasa) {
-                if ui.button(crate::i18n::tr(spec.label)).clicked() {
-                    open_effect = Some(spec);
-                }
-            }
-        });
-        egui::CollapsingHeader::new(tr!("Creative Kit")).default_open(false).show(ui, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                for spec in effects::SPECS.iter().filter(|s| s.group == Group::Creative && s.id != "ReanimatedEyeColor")
-                {
-                    if ui.button(crate::i18n::tr(spec.label)).clicked() {
-                        open_effect = Some(spec);
+    /// Basic, Tuning and Effects, one switch of three across the panel.
+    fn edit_tabs(&mut self, ui: &mut egui::Ui) {
+        let p = crate::theme::palette(ui);
+        let frame =
+            egui::Frame::new().fill(p.field).stroke(egui::Stroke::new(1.0, p.line)).corner_radius(9).inner_margin(3);
+        frame.show(ui, |ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            let width = (ui.available_width() - 4.0) / 3.0;
+            ui.horizontal(|ui| {
+                for (tab, label) in [
+                    (EditTab::Basic, tr!("Basic")),
+                    (EditTab::Tuning, tr!("Tuning")),
+                    (EditTab::Effects, tr!("Effects")),
+                ] {
+                    let on = self.edit_tab == tab;
+                    let words = egui::RichText::new(label)
+                        .font(crate::theme::weight(crate::theme::MEDIUM, 13.0))
+                        .color(if on { p.text } else { p.text_soft });
+                    let button = egui::Button::new(words)
+                        .fill(if on { p.picked } else { egui::Color32::TRANSPARENT })
+                        .stroke(egui::Stroke::NONE)
+                        .corner_radius(6)
+                        .truncate();
+                    // A third each, however long the word: a wider tab
+                    // would push the panel past its edge.
+                    let response = ui.add_sized([width, 30.0], button);
+                    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, on, label));
+                    if response.clicked() {
+                        self.edit_tab = tab;
                     }
                 }
             });
         });
-        if let Some(spec) = open_effect {
-            if spec.params.is_empty() {
-                stack.0.push(effects::to_filter(spec, &[]));
-                commit = true;
-            } else {
-                self.draft = None;
-                self.tool =
-                    Some((file.path.clone(), Tool::Effect { spec, params: effects::defaults(spec), grab: None }));
-                return None;
+    }
+
+    /// What the tab holds, then the edits made.
+    fn edit_body(&mut self, ui: &mut egui::Ui, file: &MediaFile) -> Option<ViewerAction> {
+        let committed = file.meta.filters.clone();
+        let mut stack = self.draft.as_ref().map_or_else(|| committed.clone(), |(_, s)| s.clone());
+        let mut commit = false;
+
+        if self.edit_tab == EditTab::Basic {
+            let tiles = [
+                (icons::CROP, tr!("Crop"), ""),
+                (icons::STRAIGHTEN, tr!("Straighten"), ""),
+                (icons::LUCKY, tr!("I'm Feeling Lucky"), "enhance"),
+                (icons::CONTRAST, tr!("Auto Contrast"), "autolight"),
+                (icons::PALETTE, tr!("Auto Color"), "autocolor"),
+            ];
+            let width = (ui.available_width() - 8.0) / 2.0;
+            for pair in tiles.chunks(2) {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    for &(icon, label, id) in pair {
+                        if !tile(ui, icon, label, width).clicked() {
+                            continue;
+                        }
+                        match icon {
+                            icons::CROP => {
+                                self.draft = None;
+                                self.tool = Some((file.path.clone(), Tool::Crop(CropTool::new(self.crop_shape))));
+                            }
+                            icons::STRAIGHTEN => {
+                                self.draft = None;
+                                self.tool = Some((file.path.clone(), Tool::Straighten { amount: 0.0 }));
+                            }
+                            _ => {
+                                stack.0.push(Filter::effect(id, []));
+                                commit = true;
+                            }
+                        }
+                    }
+                });
+                ui.add_space(4.0);
             }
         }
 
-        ui.separator();
+        if self.edit_tab == EditTab::Tuning {
+            // The sliders edit the newest Tuning edit while it is on top of the
+            // stack; after any other edit they start a new one, as Picasa does.
+            let on_top = stack.0.last().is_some_and(|f| f.id == "finetune2");
+            let current = stack.0.last().filter(|_| on_top);
+            let mut values = [0usize, 1, 2, 4].map(|i| current.and_then(|f| f.float(i)).unwrap_or(0.0));
+            let neutral = current.and_then(|f| f.color(3)).unwrap_or(0);
+            let mut changed = false;
+            let p = crate::theme::palette(ui);
+            // The levels of the photo with its saved edits; the room for
+            // them while they are measured.
+            let frame = egui::Frame::new().fill(p.base).stroke(egui::Stroke::new(1.0, p.line)).corner_radius(10);
+            frame.inner_margin(10).show(ui, |ui| match self.levels.of(ui.ctx(), file) {
+                Some(levels) => crate::info::paint_histogram(ui, levels, 80.0),
+                None => {
+                    ui.allocate_exact_size(egui::vec2(ui.available_width(), 80.0), egui::Sense::hover());
+                }
+            });
+            ui.add_space(12.0);
+            let slider_width = ui.spacing().slider_width;
+            ui.spacing_mut().slider_width = ui.available_width();
+            for (value, (label, range)) in values.iter_mut().zip([
+                (tr!("Fill Light"), 0.0..=1.0),
+                (tr!("Highlights"), 0.0..=0.48),
+                (tr!("Shadows"), 0.0..=0.48),
+                (tr!("Color Temperature"), -1.0..=1.0),
+            ]) {
+                // The name, and the value out of 100 (-100 to 100 for the temperature).
+                let percent = *value / range.end() * 100.0;
+                // Painted, so the slider alone carries the name.
+                let font = crate::theme::weight(crate::theme::MEDIUM, 13.0);
+                let name = ui.painter().layout_no_wrap(label.to_owned(), font, p.text);
+                let number =
+                    ui.painter().layout_no_wrap(format!("{percent:.0}"), egui::FontId::proportional(13.0), p.text_soft);
+                let (row, _) =
+                    ui.allocate_exact_size(egui::vec2(ui.available_width(), name.size().y), egui::Sense::hover());
+                ui.painter().galley(row.left_top(), name, p.text);
+                ui.painter().galley(egui::pos2(row.right() - number.size().x, row.top()), number, p.text_soft);
+                let response = ui.add(egui::Slider::new(value, range).show_value(false));
+                let now = f64::from(*value);
+                response.widget_info(|| egui::WidgetInfo::slider(true, now, label));
+                changed |= response.changed();
+                // Save when a drag ends, or right away for keyboard and accessibility changes.
+                commit |= response.drag_stopped() || (response.changed() && !response.dragged());
+                ui.add_space(10.0);
+            }
+            ui.spacing_mut().slider_width = slider_width;
+            if changed {
+                let [fill, highlights, shadows, temperature] = values;
+                let tuning = Filter::effect(
+                    "finetune2",
+                    [
+                        Value::Float(fill),
+                        Value::Float(highlights),
+                        Value::Float(shadows),
+                        Value::Color(neutral),
+                        Value::Float(temperature),
+                    ],
+                );
+                match stack.0.last_mut() {
+                    Some(last) if on_top => *last = tuning,
+                    _ => stack.0.push(tuning),
+                }
+            }
+            let reset = egui::Button::new(egui::RichText::new(tr!("Reset Sliders")).color(p.text_soft));
+            if ui.add_enabled(on_top, reset.frame_when_inactive(false)).clicked() {
+                stack.0.pop();
+                commit = true;
+            }
+        }
+
+        if self.edit_tab == EditTab::Effects {
+            let mut open_effect = None;
+            self.effect_previews.update(ui.ctx(), file);
+            let previews = &self.effect_previews;
+            let width = (ui.available_width() - 16.0) / 3.0;
+            let mut grid = |ui: &mut egui::Ui, group: Group| {
+                let specs: Vec<_> = effect_previews::specs(group).collect();
+                for row in specs.chunks(3) {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        for &spec in row {
+                            let label = crate::i18n::tr(spec.label);
+                            if effect_tile(ui, previews.get(spec.id), label, width).clicked() {
+                                open_effect = Some(spec);
+                            }
+                        }
+                    });
+                    ui.add_space(6.0);
+                }
+            };
+            grid(ui, Group::Picasa);
+            ui.add_space(10.0);
+            ui.label(egui::RichText::new(tr!("Creative Kit")).font(crate::theme::weight(crate::theme::SEMIBOLD, 13.0)));
+            ui.add_space(4.0);
+            grid(ui, Group::Creative);
+            if let Some(spec) = open_effect {
+                if spec.params.is_empty() {
+                    stack.0.push(effects::to_filter(spec, &[]));
+                    commit = true;
+                } else {
+                    self.draft = None;
+                    self.tool =
+                        Some((file.path.clone(), Tool::Effect { spec, params: effects::defaults(spec), grab: None }));
+                    return None;
+                }
+            }
+        }
+
+        // The edits made, as chips under a line.
+        let p = crate::theme::palette(ui);
+        ui.add_space(6.0);
+        let (line, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), egui::Sense::hover());
+        ui.painter().hline(line.x_range(), line.center().y, egui::Stroke::new(1.0, p.line));
+        ui.add_space(10.0);
         let count = stack.0.len();
-        let hidden = stack
-            .0
-            .iter()
-            .filter(|f| !adjust::is_supported(&f.id) && !matches!(f.id.as_str(), "moviestart" | "movieend"));
-        let hidden = hidden.count();
-        ui.label(match count {
-            0 => tr!("No edits yet. The photo is perfect, apparently.").to_owned(),
-            n => trn!("{n} edit", "{n} edits", n),
+        let not_edits = |f: &&Filter| matches!(f.id.as_str(), "moviestart" | "movieend");
+        let hidden = stack.0.iter().filter(|f| !adjust::is_supported(&f.id) && !not_edits(f)).count();
+        let names: Vec<String> =
+            stack.0.iter().filter(|f| adjust::is_supported(&f.id)).map(|f| edit_name(&f.id)).collect();
+        let mut history = None;
+        ui.horizontal(|ui| {
+            let title = egui::RichText::new(tr!("Applied").to_uppercase())
+                .font(crate::theme::weight(crate::theme::SEMIBOLD, 11.0))
+                .extra_letter_spacing(0.7)
+                .color(p.text_faint);
+            let spoken = if names.is_empty() {
+                tr!("Applied").to_owned()
+            } else {
+                format!("{}: {}", tr!("Applied"), names.join(", "))
+            };
+            ui.label(title).widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &spoken));
+            if count > 0 {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let words = egui::RichText::new(tr!("Undo All")).size(12.0).color(p.text_soft);
+                    if ui.add(egui::Button::new(words).frame_when_inactive(false)).clicked() {
+                        // Redo brings them back one by one, oldest first.
+                        self.redo.extend(committed.0.iter().rev().cloned());
+                        self.draft = None;
+                        history = Some(ViewerAction::SetFilters(FilterStack::default()));
+                    }
+                });
+            }
+        });
+        ui.add_space(4.0);
+        if names.is_empty() && hidden == 0 {
+            ui.label(egui::RichText::new(tr!("No edits. The photo is fine as it is.")).size(12.0).color(p.text_faint));
+        }
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
+            for name in &names {
+                let words = ui.painter().layout_no_wrap(name.clone(), egui::FontId::proportional(12.0), p.text);
+                let (chip, _) = ui.allocate_exact_size(egui::vec2(words.size().x + 20.0, 26.0), egui::Sense::hover());
+                ui.painter().rect_filled(chip, 13.0, p.hover);
+                ui.painter().galley(chip.center() - words.size() / 2.0, words, p.text);
+            }
         });
         if hidden > 0 {
             ui.label(egui::RichText::new(tr!("{n} not shown yet (kept in the file)", n = hidden)).weak())
                 .on_hover_text(tr!("Picco keeps edits it cannot draw yet, so Picasa still sees them."));
-        }
-        let mut history = None;
-        ui.horizontal(|ui| {
-            let undo = ui.add_enabled(!committed.0.is_empty(), egui::Button::new(tr!("Undo")));
-            if undo.on_hover_text(tr!("Remove the last edit (Ctrl+Z)")).clicked() {
-                history = self.undo(file);
-            }
-            let redo = ui.add_enabled(!self.redo.is_empty(), egui::Button::new(tr!("Redo")));
-            if redo.on_hover_text(tr!("Bring the edit back (Ctrl+Y)")).clicked() {
-                history = self.redo(file);
-            }
-        });
-        if ui.add_enabled(count > 0, egui::Button::new(tr!("Undo All Edits"))).clicked() {
-            // Redo brings them back one by one, oldest first.
-            self.redo.extend(committed.0.iter().rev().cloned());
-            self.draft = None;
-            history = Some(ViewerAction::SetFilters(FilterStack::default()));
         }
 
         if history.is_some() {
@@ -861,13 +1312,40 @@ impl Viewer {
     /// library, like in Picasa), the wheel (next or previous photo), Ctrl+wheel
     /// or pinch (zoom) and dragging (look around a zoomed photo). Tools get
     /// the mouse to themselves and always see the whole photo.
-    fn picture(&mut self, ui: &mut egui::Ui, meta: &PhotoMeta) -> Option<ViewerAction> {
-        let area = ui.max_rect();
+    fn picture(&mut self, ui: &mut egui::Ui, meta: &PhotoMeta, position: (usize, usize)) -> Option<ViewerAction> {
+        let stage = ui.max_rect();
+        self.stage = Some(stage);
+        // Above the floating bar; a zoomed photo goes on under it.
+        let area = if self.full_screen { stage } else { stage.with_max_y(stage.max.y - BAR_ROOM) };
+        // Beside the round Previous and Next buttons, a fitted photo keeps clear of them.
+        let sides = !self.full_screen && self.tool.is_none() && !self.editing;
+        let room = if sides {
+            area.shrink2(egui::vec2(SIDE_ROOM, 0.0))
+        } else if self.editing && !self.full_screen {
+            area.shrink2(EDIT_MARGIN)
+        } else {
+            area
+        };
         self.photo_area = Some(area);
         let background = ui.interact(area, ui.scope_id().with("backdrop"), egui::Sense::click());
         let mut double_clicked = false;
         let mut action = None;
-        ui.painter().rect_filled(area, 0.0, egui::Color32::from_gray(16));
+        ui.painter().rect_filled(stage, 0.0, crate::theme::palette(ui).stage);
+        // The spin ends once it has turned all the way and the turned
+        // picture is here (or, should it never come, a while later).
+        let now = ui.input(|i| i.time);
+        if let Some(spin) = &self.spin {
+            let turned = self.texture.as_ref().is_some_and(|(key, _)| key.0 == spin.path && key.1 != spin.key);
+            let done = now - spin.started >= crate::player::SPIN;
+            if spin.path != *self.texture.as_ref().map_or(&spin.path, |(key, _)| &key.0)
+                || (done && turned)
+                || now - spin.started > 5.0
+            {
+                self.spin = None;
+            } else if !done {
+                ui.ctx().request_repaint();
+            }
+        }
         // Handles are cheap to clone and keep `self` free for the zoom state.
         if let Some((key, texture)) = self.texture.clone() {
             let size = self.shown_size(&key, &texture);
@@ -878,7 +1356,7 @@ impl Viewer {
             };
             // Small photos are not blown up, except while cropping, where room to aim helps.
             let max_scale = if matches!(self.tool, Some((_, Tool::Crop(_)))) { f32::INFINITY } else { 1.0 };
-            let fit = (area.width() / size.x).min(area.height() / size.y).min(max_scale);
+            let fit = (room.width() / size.x).min(room.height() / size.y).min(max_scale);
             self.fit_zoom = fit * base_scale;
             let zoomable = self.tool.is_none();
             // The zoom the mode asks for; tools show the photo fitted.
@@ -939,9 +1417,33 @@ impl Viewer {
                     );
                     ui.painter().galley(at, galley, egui::Color32::WHITE);
                 }
-                None => {
-                    ui.painter().with_clip_rect(area).image(shown_texture, rect, grid::full_uv(), egui::Color32::WHITE);
-                }
+                None => match self.spin.as_ref() {
+                    Some(spin) => {
+                        // The picture before the turn, spun, and sized from
+                        // its fit before the turn to its fit after.
+                        let size = spin.size;
+                        let same = (room.width() / size.x).min(room.height() / size.y).min(max_scale);
+                        let turned = (room.width() / size.y).min(room.height() / size.x).min(max_scale);
+                        let fit_at = |quarters: f32| if (quarters.round() as i32) % 2 == 0 { same } else { turned };
+                        let spun = crate::player::spun(spin.started, now);
+                        let fit = fit_at(spin.from) + (fit_at(spin.to) - fit_at(spin.from)) * spun;
+                        let angle = spin.at(now) * std::f32::consts::FRAC_PI_2;
+                        let (painter, id) = (ui.painter().with_clip_rect(area), spin.texture.id());
+                        crate::player::paint_spun(
+                            &painter,
+                            area.center(),
+                            size * fit,
+                            id,
+                            0,
+                            angle,
+                            egui::Color32::WHITE,
+                        );
+                    }
+                    None => {
+                        let painter = ui.painter().with_clip_rect(area);
+                        painter.image(shown_texture, rect, grid::full_uv(), egui::Color32::WHITE);
+                    }
+                },
             }
             let response =
                 ui.interact(rect.intersect(area), ui.scope_id().with("photo"), egui::Sense::click_and_drag());
@@ -977,15 +1479,62 @@ impl Viewer {
             let size = thumb.size_vec2();
             let photo_side = self.header_size.as_ref().and_then(|(_, size)| *size).map(|(w, h)| w.max(h) as f32);
             let limit = photo_side.map_or(f32::INFINITY, |side| side / size.max_elem());
-            let fit = (area.width() / size.x).min(area.height() / size.y).min(limit);
+            let fit = (room.width() / size.x).min(room.height() / size.y).min(limit);
             let rect = egui::Rect::from_center_size(area.center(), size * fit);
             ui.painter().image(thumb.id(), rect, grid::full_uv(), egui::Color32::WHITE);
         } else {
             ui.centered_and_justified(|ui| ui.spinner());
         }
         self.paint_star_badge(ui, area, meta.star);
+        if sides && let Some(side) = self.side_buttons(ui, area, position) {
+            return Some(side);
+        }
         if self.tool.is_none() && (double_clicked || background.double_clicked()) {
             return Some(ViewerAction::Close);
+        }
+        action
+    }
+
+    /// The round Previous and Next buttons at the sides of `stage`; none
+    /// where there is no photo that way.
+    fn side_buttons(
+        &self,
+        ui: &egui::Ui,
+        stage: egui::Rect,
+        (position, count): (usize, usize),
+    ) -> Option<ViewerAction> {
+        let mut action = None;
+        let sides = [
+            (
+                position > 0,
+                -1.0,
+                icons::CHEVRON_LEFT,
+                tr!("Previous (Left arrow; Home for the first)"),
+                ViewerAction::Previous,
+            ),
+            (
+                position + 1 < count,
+                1.0,
+                icons::CHEVRON_RIGHT,
+                tr!("Next (Right arrow; End for the last)"),
+                ViewerAction::Next,
+            ),
+        ];
+        for (there, side, icon, name, act) in sides {
+            if !there {
+                continue;
+            }
+            let x = stage.center().x + side * (stage.width() / 2.0 - SIDE_INSET - SIDE_RADIUS);
+            let rect =
+                egui::Rect::from_center_size(egui::pos2(x, stage.center().y), egui::Vec2::splat(2.0 * SIDE_RADIUS));
+            let response = ui.interact(rect, ui.scope_id().with(("side", icon)), egui::Sense::click());
+            let p = crate::theme::palette(ui);
+            let fill = p.text.gamma_multiply(if response.hovered() { 0.14 } else { 0.06 });
+            ui.painter().circle_filled(rect.center(), SIDE_RADIUS, fill);
+            icons::paint(ui.painter(), rect.center(), icon, 20.0, p.text);
+            if icons::named(response, name).clicked() {
+                action = Some(act);
+            }
         }
         action
     }
@@ -1273,6 +1822,16 @@ impl Viewer {
         self.ahead.values().filter(|p| p.is_ok()).count()
     }
 
+    #[cfg(test)]
+    pub fn is_spinning(&self) -> bool {
+        self.spin.is_some()
+    }
+
+    #[cfg(test)]
+    pub fn effect_preview_count(&self) -> usize {
+        self.effect_previews.count()
+    }
+
     /// True once the picture for this file and its saved edits is on screen.
     #[cfg(test)]
     pub fn is_loaded(&self, file: &MediaFile) -> bool {
@@ -1346,13 +1905,58 @@ impl Viewer {
         self.full_screen
     }
 
+    /// Starts the photo or video on screen spinning by `turns` quarter turns,
+    /// unless animations are off or the photo is zoomed or being edited
+    /// with a tool.
+    fn start_spin(&mut self, now: f64, file: &MediaFile, turns: i8) {
+        if self.still || self.tool.is_some() || self.zoom_mode != ZoomMode::Fit {
+            self.spin = None;
+            return;
+        }
+        if file.kind == MediaKind::Video {
+            self.player.spin(turns, now);
+            return;
+        }
+        match &mut self.spin {
+            Some(spin) if spin.path == file.path => {
+                spin.from = spin.at(now);
+                spin.to += f32::from(turns);
+                spin.started = now;
+            }
+            _ => {
+                self.spin = self.texture.as_ref().filter(|(key, _)| key.0 == file.path).map(|(key, texture)| Spin {
+                    path: file.path.clone(),
+                    texture: texture.clone(),
+                    key: key.1.clone(),
+                    size: self.shown_size(key, texture),
+                    from: 0.0,
+                    to: f32::from(turns),
+                    started: now,
+                });
+            }
+        }
+    }
+
+    /// Back from editing to viewing, a tool given up.
+    pub fn stop_editing(&mut self) {
+        self.editing = false;
+        self.tool = None;
+        self.draft = None;
+    }
+
+    /// Whether the photo is being edited: the edit panel instead of the
+    /// filmstrip and the caption. Never a video.
+    pub fn is_editing(&self, file: &MediaFile) -> bool {
+        file.kind != MediaKind::Video && (self.editing || self.tool.is_some())
+    }
+
     pub fn set_full_screen(&mut self, on: bool) {
         self.full_screen = on;
     }
 
     #[cfg(test)]
     pub fn open_edit_panel(&mut self) {
-        self.show_edit_panel = true;
+        self.editing = true;
     }
 }
 
@@ -1462,4 +2066,142 @@ fn from_player(action: PlayerAction) -> ViewerAction {
         PlayerAction::Error(message) => ViewerAction::Status(message),
         PlayerAction::Close => ViewerAction::Close,
     }
+}
+
+/// Which photo of how many, as "3 of 14".
+pub fn counter((position, count): (usize, usize)) -> String {
+    tr!("{n} of {count}", n = position + 1, count = count)
+}
+
+/// The name of the file and a line under it, both in the middle of what is
+/// left of the row; `spoken` for screen readers, the path on hover.
+fn title(ui: &mut egui::Ui, name: &str, below: &str, spoken: &str, file: &MediaFile) {
+    let p = crate::theme::palette(ui);
+    let width = ui.available_width();
+    let line = |text: &str, font: egui::FontId, color: egui::Color32| {
+        let mut job = egui::text::LayoutJob::simple_singleline(text.to_owned(), font, color);
+        job.wrap = egui::text::TextWrapping::truncate_at_width(width);
+        ui.fonts_mut(|f| f.layout_job(job))
+    };
+    let name = line(name, crate::theme::weight(crate::theme::SEMIBOLD, 14.0), p.text);
+    let below = line(below, egui::FontId::proportional(12.0), p.text_soft);
+    let height = name.size().y + 1.0 + below.size().y;
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::hover());
+    let top = rect.center().y - height / 2.0;
+    ui.painter().galley(egui::pos2(rect.center().x - name.size().x / 2.0, top), name.clone(), p.text);
+    let at = egui::pos2(rect.center().x - below.size().x / 2.0, top + name.size().y + 1.0);
+    ui.painter().galley(at, below, p.text_soft);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, spoken));
+    response.on_hover_text(file.path.display().to_string());
+}
+
+/// A tile of the Basic tab: its icon in a square, the words under it.
+fn tile(ui: &mut egui::Ui, icon: char, label: &str, width: f32) -> egui::Response {
+    let p = crate::theme::palette(ui);
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 78.0), egui::Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+    let hovered = response.hovered();
+    let painter = ui.painter();
+    let fill = if hovered { p.hover } else { p.field };
+    painter.rect(rect, 10.0, fill, egui::Stroke::new(1.0, p.line), egui::StrokeKind::Inside);
+    let mark = egui::Rect::from_min_size(rect.min + egui::vec2(12.0, 12.0), egui::vec2(30.0, 30.0));
+    painter.rect_filled(mark, 8.0, if hovered { p.picked } else { p.hover });
+    icons::paint(painter, mark.center(), icon, 17.0, p.accent);
+    let font = crate::theme::weight(crate::theme::MEDIUM, 13.0);
+    let words = painter.layout(label.to_owned(), font, p.text, rect.width() - 24.0);
+    painter.galley(egui::pos2(rect.left() + 12.0, mark.bottom() + 10.0), words, p.text);
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// An effect in the Effects tab: the photo with it, `width` square, and its
+/// name under it.
+fn effect_tile(ui: &mut egui::Ui, preview: Option<&egui::TextureHandle>, label: &str, width: f32) -> egui::Response {
+    let p = crate::theme::palette(ui);
+    let font = egui::FontId::proportional(12.0);
+    let words = ui.painter().layout_no_wrap(label.to_owned(), font.clone(), p.text_soft);
+    let (rect, response) =
+        ui.allocate_exact_size(egui::vec2(width, width + 6.0 + words.size().y), egui::Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+    let hovered = response.hovered();
+    let square = egui::Rect::from_min_size(rect.min, egui::vec2(width, width));
+    match preview {
+        Some(texture) => {
+            egui::Image::from_texture(texture).corner_radius(8).paint_at(ui, square);
+        }
+        None => {
+            ui.painter().rect_filled(square, 8.0, p.field);
+        }
+    }
+    if hovered {
+        ui.painter().rect_stroke(
+            square.expand(3.0),
+            10.0,
+            egui::Stroke::new(2.0, p.float_line),
+            egui::StrokeKind::Middle,
+        );
+    }
+    // Long names end in "…", whole on hover.
+    let mut job =
+        egui::text::LayoutJob::simple_singleline(label.to_owned(), font, if hovered { p.text } else { p.text_soft });
+    job.wrap = egui::text::TextWrapping::truncate_at_width(width);
+    let words = ui.fonts_mut(|f| f.layout_job(job));
+    let cut = words.elided;
+    ui.painter().galley(egui::pos2(rect.left(), square.bottom() + 6.0), words, p.text_soft);
+    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+    if cut { response.on_hover_text(label) } else { response }
+}
+
+/// What an edit is called on its chip.
+fn edit_name(id: &str) -> String {
+    let name = match id {
+        "crop64" => tr!("Crop"),
+        "tilt" => tr!("Straighten"),
+        "enhance" => tr!("I'm Feeling Lucky"),
+        "autolight" | "autocontrast" => tr!("Auto Contrast"),
+        "autocolor" => tr!("Auto Color"),
+        "finetune" | "finetune2" | "fill" => tr!("Tuning"),
+        "unsharp" => tr!("Sharpen"),
+        "sat" => tr!("Saturation"),
+        _ => effects::spec(id).map_or(id, |spec| crate::i18n::tr(spec.label)),
+    };
+    name.to_owned()
+}
+
+/// Save and Save a Copy, side by side, and what they do; greyed out with
+/// nothing to save.
+fn save_buttons(ui: &mut egui::Ui, edited: bool) -> Option<ViewerAction> {
+    let p = crate::theme::palette(ui);
+    let mut action = None;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        let size = egui::vec2((ui.available_width() - 8.0) / 2.0, 38.0);
+        let font = crate::theme::weight(crate::theme::SEMIBOLD, 13.0);
+        let save = egui::Button::new(egui::RichText::new(tr!("Save")).font(font).color(p.on_accent))
+            .fill(p.accent)
+            .corner_radius(9)
+            .min_size(size);
+        if ui
+            .add_enabled(edited, save)
+            .on_hover_text(tr!("Write the edits into the file; the original is kept"))
+            .clicked()
+        {
+            action = Some(ViewerAction::Save);
+        }
+        let copy = egui::Button::new(tr!("Save a Copy"))
+            .fill(egui::Color32::TRANSPARENT)
+            .stroke(egui::Stroke::new(1.0, p.float_line))
+            .corner_radius(9)
+            .min_size(size);
+        if ui
+            .add_enabled(edited, copy)
+            .on_hover_text(tr!("A new file next to this one; this one stays as it is"))
+            .clicked()
+        {
+            action = Some(ViewerAction::SaveCopy);
+        }
+    });
+    ui.add_space(6.0);
+    let note = tr!("Until you press Save, the file does not change: the edits live in .picasa.ini.");
+    ui.label(egui::RichText::new(note).size(12.0).color(p.text_faint));
+    action
 }

@@ -4,7 +4,9 @@ use crate::folder_manager::{FolderManager, FolderManagerAction};
 use crate::grid::{
     self, CaptionMode, FileRef, GridAction, GridSection, GridView, MAX_THUMB, MIN_THUMB, PhotoDrag, SectionHeader,
 };
+use crate::icons;
 use crate::info::{InfoPanel, TagAction};
+use crate::nav::{NavRow, nav_header, nav_header_menu, nav_row};
 use crate::slideshow::{Slideshow, SlideshowAction};
 use crate::thumbs::{Thumb, ThumbCache};
 use crate::viewer::{self, Viewer, ViewerAction};
@@ -71,6 +73,8 @@ struct FolderNode {
 /// What the grid lists when the search box is empty.
 #[derive(PartialEq, Clone)]
 enum Source {
+    /// Every photo, folder after folder.
+    All,
     Folder(usize),
     /// Every starred photo in the library.
     Starred,
@@ -89,6 +93,12 @@ enum Source {
 pub struct PiccoApp {
     /// Watched and excluded folders: what the library is made of.
     rules: FolderRules,
+    /// Folders of photos opened from the command line ("Open with Picco")
+    /// that are not in the library: shown this run, without the folders in
+    /// them, and not kept.
+    visiting: Vec<PathBuf>,
+    /// Photos and folders handed over by later starts of Picco.
+    asked: Option<std::sync::mpsc::Receiver<Vec<PathBuf>>>,
     folders: Vec<Folder>,
     source: Option<Source>,
     /// The photo the keyboard and the viewer work on.
@@ -131,6 +141,14 @@ pub struct PiccoApp {
     copied_filters: Option<FilterStack>,
     /// Width of the tray's actions and size slider, as of the last frame.
     tray_actions_width: f32,
+    /// How wide the selection bar is with its words; narrower than that,
+    /// it shows only icons.
+    selection_bar_width: f32,
+    /// Where the selection bar was drawn this frame, if it was.
+    selection_bar_rect: Option<egui::Rect>,
+    /// A slideshow of only these photos (the selection); empty for all of
+    /// the listing.
+    slideshow_only: Vec<FileRef>,
     /// Albums' own files (their photos in Custom Order), by token, read on
     /// first use.
     album_files: RefCell<HashMap<String, Album>>,
@@ -152,6 +170,8 @@ pub struct PiccoApp {
     scan_found: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     /// The photo under the pointer in the grid, last frame.
     hovered: Option<FileRef>,
+    /// Where Up and Down lead from the current photo, as the grid laid it out.
+    grid_nav: Option<grid::Nav>,
     thumbs: ThumbCache,
     thumb_size: f32,
     export: Option<ExportDialog>,
@@ -191,10 +211,19 @@ pub struct PiccoApp {
     show_about: bool,
     /// The logo with the name; loaded the first time About opens.
     logo: Option<egui::TextureHandle>,
+    /// The small logo in the top bar.
+    mark: Option<egui::TextureHandle>,
     show_shortcuts: bool,
-    status: String,
+    /// Messages floating in the corner.
+    toasts: crate::toast::Toasts,
+    /// What the running folder scan is doing, shown with a spinner.
+    scan_note: String,
+    /// ffmpeg is missing and that was said once already.
+    told_no_ffmpeg: bool,
     /// Light, dark, or as the system says.
     theme: egui::ThemePreference,
+    /// The colour of selections, sliders and links.
+    accent: crate::theme::Accent,
     /// The interface language's code; `None` for the system's.
     language: Option<String>,
     /// The flying star and scrolling with weight.
@@ -211,8 +240,6 @@ pub struct PiccoApp {
     /// Open (true) or closed sections of the left panel, by name, as last
     /// seen; remembered between runs.
     sections: RefCell<BTreeMap<String, bool>>,
-    /// Sections whose remembered state was put back this run.
-    sections_restored: RefCell<BTreeSet<String>>,
     /// The folder to open once the first scan is done.
     last_folder: Option<PathBuf>,
     /// Settings as last saved, and since when they have differed.
@@ -229,6 +256,8 @@ impl PiccoApp {
         let excluded = if persist_settings { config::load_excluded_folders() } else { Vec::new() };
         let mut app = Self {
             rules: FolderRules { watched, excluded },
+            visiting: Vec::new(),
+            asked: None,
             folders: Vec::new(),
             source: None,
             current: None,
@@ -245,7 +274,7 @@ impl PiccoApp {
             starred_only: false,
             videos_only: false,
             show_hidden: false,
-            captions: CaptionMode::Filename,
+            captions: CaptionMode::None,
             sort_by: SortBy::Date,
             reverse: false,
             show_info: false,
@@ -255,6 +284,9 @@ impl PiccoApp {
             info: InfoPanel::default(),
             copied_filters: None,
             tray_actions_width: 480.0,
+            selection_bar_width: 0.0,
+            selection_bar_rect: None,
+            slideshow_only: Vec::new(),
             album_files: RefCell::default(),
             albums_dirty: false,
             file_ids: RefCell::default(),
@@ -268,6 +300,7 @@ impl PiccoApp {
             scan: None,
             scan_found: Default::default(),
             hovered: None,
+            grid_nav: None,
             thumbs: ThumbCache::new(ctx, persist_settings),
             thumb_size: 160.0,
             export: None,
@@ -294,10 +327,14 @@ impl PiccoApp {
             confirm_move: None,
             show_about: false,
             logo: None,
+            mark: None,
             show_shortcuts: false,
-            status: String::new(),
+            toasts: Default::default(),
+            scan_note: String::new(),
+            told_no_ffmpeg: false,
             persist_settings,
             theme: egui::ThemePreference::System,
+            accent: crate::theme::Accent::default(),
             language: None,
             animations: true,
             slide_seconds: crate::slideshow::DEFAULT_SECONDS,
@@ -306,7 +343,6 @@ impl PiccoApp {
             sidebar_width: 260.0,
             info_width: 280.0,
             sections: RefCell::default(),
-            sections_restored: RefCell::default(),
             last_folder: None,
             saved_settings: config::Settings::new(),
             settings_changed: None,
@@ -324,7 +360,8 @@ impl PiccoApp {
             app.system_theme = crate::system_theme::watch(ctx);
         }
         app.apply_theme(ctx);
-        roomier(ctx);
+        crate::theme::install_fonts(ctx);
+        crate::theme::apply(ctx, app.accent);
         app.rescan(ctx);
         app
     }
@@ -343,15 +380,102 @@ impl PiccoApp {
         watched
     }
 
+    /// Photos given on the command line ("Open with Picco"): the first one
+    /// opens in the viewer at once, read with its folder if the library does
+    /// not have it yet (it may still be being scanned). Folders not in the
+    /// library are shown for this run only.
+    pub fn open_files(&mut self, ctx: &egui::Context, files: Vec<PathBuf>) {
+        let files: Vec<PathBuf> = files
+            .into_iter()
+            .filter_map(|file| std::path::absolute(file).ok())
+            .filter(|file| picco_core::media::MediaKind::of(file).is_some())
+            .collect();
+        let Some(first) = files.first() else { return };
+        let mut rescan = false;
+        for dir in files.iter().filter_map(|file| file.parent()) {
+            if !self.rules.state(dir).in_library() && !self.visiting.iter().any(|v| v == dir) {
+                self.visiting.push(dir.to_path_buf());
+                rescan = true;
+            }
+        }
+        let known = self
+            .folders
+            .iter()
+            .enumerate()
+            .find_map(|(fi, folder)| folder.files.iter().position(|f| &f.path == first).map(|i| (fi, i)));
+        // Not among the folders on hand: read on its own and put after them
+        // until the scan brings it in its place.
+        let at = known.or_else(|| {
+            let folder = first.parent().and_then(library::scan_one)?;
+            let index = folder.files.iter().position(|f| &f.path == first)?;
+            self.folders.push(folder);
+            rescan = true;
+            Some((self.folders.len() - 1, index))
+        });
+        if let Some(at) = at {
+            if matches!(self.view, View::Slideshow(_)) {
+                self.slideshow = None;
+                self.slideshow_only.clear();
+                ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
+            }
+            self.search.clear();
+            self.source = Some(Source::Folder(at.0));
+            self.ribbon_jump = self.source.clone();
+            self.current = Some(at);
+            self.selection = BTreeSet::from([at]);
+            self.view = View::Photo;
+            self.last_folder = None;
+        }
+        if rescan {
+            self.rescan(ctx);
+        }
+    }
+
+    /// Takes what later starts of Picco hand over (see `single`).
+    pub fn listen(&mut self, asked: std::sync::mpsc::Receiver<Vec<PathBuf>>) {
+        self.asked = Some(asked);
+    }
+
+    /// Does what a later start of Picco was asked to: adds the folders,
+    /// opens the photos, and brings the window to the front.
+    fn take_asked(&mut self, ctx: &egui::Context) {
+        let asked: Vec<Vec<PathBuf>> = self.asked.as_ref().map(|rx| rx.try_iter().collect()).unwrap_or_default();
+        for paths in asked {
+            let (files, folders): (Vec<PathBuf>, Vec<PathBuf>) = paths.into_iter().partition(|p| p.is_file());
+            for folder in folders.into_iter().filter(|f| f.is_dir()) {
+                if !self.rules.state(&folder).in_library() {
+                    self.watch_folder(ctx, folder);
+                }
+            }
+            if !files.is_empty() {
+                self.viewer.stop_editing();
+            }
+            self.open_files(ctx, files);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+        }
+    }
+
+    /// Puts a folder shown only for this run into the library for good.
+    fn keep_visiting(&mut self, ctx: &egui::Context, path: PathBuf) {
+        self.visiting.retain(|v| v != &path);
+        self.toasts.say(tr!("Adding {folder}", folder = path.display()));
+        self.watch_folder(ctx, path);
+    }
+
     fn rescan(&mut self, ctx: &egui::Context) {
         let (tx, rx) = channel();
         let rules = self.rules.clone();
+        let visiting = self.visiting.clone();
         let ctx = ctx.clone();
         let found = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         self.scan_found = found.clone();
         std::thread::spawn(move || {
             let mut folders: Vec<Folder> =
                 rules.watched.iter().flat_map(|root| library::scan_counting(root, &rules.excluded, &found)).collect();
+            folders.extend(
+                visiting.iter().filter(|dir| !rules.state(dir).in_library()).filter_map(|dir| library::scan_one(dir)),
+            );
             folders.sort_by(|a, b| a.path.cmp(&b.path));
             folders.dedup_by(|a, b| a.path == b.path);
             library::sort_folders(&mut folders);
@@ -359,7 +483,7 @@ impl PiccoApp {
             ctx.request_repaint();
         });
         self.scan = Some(rx);
-        self.status = tr!("Looking for photos… (they're usually hiding in Downloads)").into();
+        self.scan_note = tr!("Looking for photos… (they're usually hiding in Downloads)").into();
     }
 
     /// What Picco remembers between runs.
@@ -408,6 +532,7 @@ impl PiccoApp {
             egui::ThemePreference::System => "system",
         };
         set("theme", theme.into());
+        set("accent", self.accent.key().into());
         set("language", self.language.clone().unwrap_or_else(|| "auto".into()));
         set("animations", self.animations.to_string());
         set("ask_before_trash", self.ask_before_trash.to_string());
@@ -480,13 +605,13 @@ impl PiccoApp {
                 Some((unescape_key(key), open == "1"))
             })
             .collect();
-        self.sections_restored.get_mut().clear();
         self.last_folder = get("last_folder").map(PathBuf::from);
         self.theme = match get("theme") {
             Some("dark") => egui::ThemePreference::Dark,
             Some("light") => egui::ThemePreference::Light,
             _ => egui::ThemePreference::System,
         };
+        self.accent = get("accent").and_then(crate::theme::Accent::from_key).unwrap_or_default();
         // main() sets the language itself, before the window opens.
         self.language = get("language").filter(|l| *l != "auto").map(str::to_owned);
         self.animations = flag("animations", true);
@@ -542,7 +667,7 @@ impl PiccoApp {
             return;
         }
         if let Err(e) = config::save_settings(&settings) {
-            self.status = tr!("Could not save the settings: {e}", e = e);
+            self.toasts.warn(tr!("Could not save the settings: {e}", e = e));
         }
         self.saved_settings = settings;
         self.settings_changed = None;
@@ -551,17 +676,22 @@ impl PiccoApp {
     fn poll_scan(&mut self) {
         let Some(rx) = &self.scan else { return };
         let Ok(folders) = rx.try_recv() else { return };
-        let total: usize = folders.iter().map(|f| f.files.len()).sum();
-        self.status = format!("{}, {}", plural(folders.len(), "folder"), plural(total, "file"));
+        let videos = folders.iter().flat_map(|f| &f.files).any(|f| f.kind == picco_core::media::MediaKind::Video);
+        if videos && video::ffmpeg().is_none() && !std::mem::replace(&mut self.told_no_ffmpeg, true) {
+            self.toasts.warn(tr!("ffmpeg not found: videos will stay mysterious"));
+        }
         let previous = match self.source {
             Some(Source::Folder(i)) => self.folders.get(i).map(|f| f.path.clone()),
             // On the first scan, the folder open when Picco was last closed.
             _ => self.last_folder.take(),
         };
+        // A photo on screen stays there (one opened before the scan was done).
+        let viewed =
+            self.current.and_then(|at| self.file(at)).map(|f| f.path.clone()).filter(|_| self.view == View::Photo);
         self.folders = folders;
         self.source = match previous.and_then(|p| self.folders.iter().position(|f| f.path == p)) {
             Some(i) => Some(Source::Folder(i)),
-            None if matches!(self.source, Some(Source::Starred | Source::Album(_))) => self.source.take(),
+            None if matches!(self.source, Some(Source::All | Source::Starred | Source::Album(_))) => self.source.take(),
             None if self.source == Some(Source::Duplicates) => Some(Source::Starred),
             None if self.source == Some(Source::Tray) => Some(Source::Tray),
             None => (!self.folders.is_empty()).then_some(Source::Folder(0)),
@@ -570,6 +700,21 @@ impl PiccoApp {
         self.current = None;
         self.selection.clear();
         self.view = View::Library;
+        let viewed = viewed.and_then(|path| {
+            self.folders
+                .iter()
+                .enumerate()
+                .find_map(|(fi, folder)| folder.files.iter().position(|f| f.path == path).map(|i| (fi, i)))
+        });
+        if let Some(at) = viewed {
+            if !matches!(self.source, Some(Source::All | Source::Album(_) | Source::Starred)) {
+                self.source = Some(Source::Folder(at.0));
+                self.ribbon_jump = self.source.clone();
+            }
+            self.current = Some(at);
+            self.selection = BTreeSet::from([at]);
+            self.view = View::Photo;
+        }
         self.scan = None;
         self.albums_dirty = true;
     }
@@ -588,7 +733,7 @@ impl PiccoApp {
                 && let Err(e) = config::save_watched_folders(&self.rules.watched)
                     .and_then(|()| config::save_excluded_folders(&self.rules.excluded))
             {
-                self.status = tr!("Could not save the folder list: {e}", e = e);
+                self.toasts.warn(tr!("Could not save the folder list: {e}", e = e));
             }
         }
         self.rescan(ctx);
@@ -720,7 +865,9 @@ impl PiccoApp {
     /// they are.
     fn tray_actions(&mut self, ui: &mut egui::Ui, any: bool, held: bool) {
         let actions = egui::Grid::new("tray actions").num_columns(2).show(ui, |ui| {
-            if ui.add_enabled(any, egui::Button::new(tr!("▶ Slideshow"))).clicked() && self.take_tray() {
+            if ui.add_enabled(any, egui::Button::new((icons::atom(icons::PLAY), tr!("Slideshow")))).clicked()
+                && self.take_tray()
+            {
                 self.start_slideshow(ui.ctx());
             }
             if ui.add_enabled(any, egui::Button::new(tr!("Export…"))).clicked() && self.take_tray() {
@@ -854,6 +1001,10 @@ impl PiccoApp {
             Some(Source::Album(token)) if query.is_empty() => Some(token.as_str()),
             _ => None,
         };
+        if source == Some(&Source::All) && query.is_empty() {
+            let folders = self.folder_order().into_iter();
+            return folders.flat_map(|fi| self.listing_of(Some(&Source::Folder(fi)), keep)).collect();
+        }
         if source == Some(&Source::Duplicates) && query.is_empty() {
             return self.duplicates.iter().copied().filter(|&at| self.file(at).is_some()).collect();
         }
@@ -949,7 +1100,7 @@ impl PiccoApp {
         if self.persist_settings
             && let Err(e) = album_file::save(&album)
         {
-            self.status = tr!("Could not save the album: {e}", e = e);
+            self.toasts.warn(tr!("Could not save the album: {e}", e = e));
         }
         self.album_files.borrow_mut().insert(album.token.clone(), album);
     }
@@ -1193,20 +1344,19 @@ impl PiccoApp {
                             self.thumbs.invalidate(&file.path);
                         }
                     }
-                    self.status = tr!("Saved to {path}", path = folder.ini_path.display());
                 }
                 Err(e) => {
                     // Keep the screen honest: undo changes that did not reach the disk.
                     for (i, old) in before {
                         folder.files[i].meta = old;
                     }
-                    self.status = tr!("Could not write {path}: {e}", path = folder.ini_path.display(), e = e);
+                    self.toasts.warn(tr!("Could not write {path}: {e}", path = folder.ini_path.display(), e = e));
                     return;
                 }
             }
         }
         if saved > 1 {
-            self.status = tr!("Updated {photos}", photos = plural(saved, "photo"));
+            self.toasts.say(tr!("Updated {photos}", photos = plural(saved, "photo")));
         }
     }
 
@@ -1234,10 +1384,10 @@ impl PiccoApp {
         if paths.is_empty() {
             return;
         }
-        self.status = match self.put_on_clipboard(&paths) {
-            Ok(()) => tr!("Copied {files} to the clipboard", files = plural(paths.len(), "file")),
-            Err(e) => tr!("Could not copy to the clipboard: {e}", e = e),
-        };
+        match self.put_on_clipboard(&paths) {
+            Ok(()) => self.toasts.say(tr!("Copied {files} to the clipboard", files = plural(paths.len(), "file"))),
+            Err(e) => self.toasts.warn(tr!("Could not copy to the clipboard: {e}", e = e)),
+        }
     }
 
     #[cfg(not(test))]
@@ -1258,7 +1408,7 @@ impl PiccoApp {
 
     fn copy_effects(&mut self) {
         if let Some(filters) = self.current.and_then(|at| self.file(at)).map(|f| f.meta.filters.clone()) {
-            self.status = tr!("Copied {effects}", effects = plural(filters.0.len(), "effect"));
+            self.toasts.say(tr!("Copied {effects}", effects = plural(filters.0.len(), "effect")));
             self.copied_filters = Some(filters);
         }
     }
@@ -1294,10 +1444,10 @@ impl PiccoApp {
                 .find_map(|(fi, f)| f.files.iter().position(|m| &m.path == path).map(|i| (fi, i)))
         };
         self.duplicates = groups.iter().flatten().filter_map(find).collect();
-        self.status = match groups.len() {
+        self.toasts.say(match groups.len() {
             0 => tr!("No duplicates. Every photo is one of a kind.").into(),
             n => tr!("{groups} of identical files", groups = plural(n, "group")),
-        };
+        });
     }
 
     /// Opens the system folder dialog on a helper thread so the window stays live.
@@ -1367,18 +1517,18 @@ impl PiccoApp {
                 self.collage = None;
                 self.view = View::Library;
             }
-            Some(CollageAction::Status(message)) => self.status = message,
+            Some(CollageAction::Status(message)) => self.toasts.warn(message),
             Some(CollageAction::Saved { path, wallpaper }) => {
                 self.add_file(path.clone());
                 self.add_to_collages_album(&path);
-                self.status = tr!("Collage saved to {path}", path = path.display());
+                self.toasts.say(tr!("Collage saved to {path}", path = path.display()));
                 if wallpaper {
                     match picco_core::fileops::set_wallpaper(&path) {
-                        Ok(()) => {
-                            self.status =
-                                tr!("Collage saved to {path} and set as the desktop background", path = path.display())
-                        }
-                        Err(e) => self.status = tr!("Saved, but could not set the wallpaper: {e}", e = e),
+                        Ok(()) => self.toasts.say(tr!(
+                            "Collage saved to {path} and set as the desktop background",
+                            path = path.display()
+                        )),
+                        Err(e) => self.toasts.warn(tr!("Saved, but could not set the wallpaper: {e}", e = e)),
                     }
                 }
             }
@@ -1445,7 +1595,7 @@ impl PiccoApp {
         });
         self.movie_job = Some(rx);
         self.movie_frames = (0, files_count);
-        self.status = tr!("Making a movie… popcorn recommended.").into();
+        self.toasts.say(tr!("Making a movie… popcorn recommended."));
     }
 
     fn poll_movie(&mut self) {
@@ -1455,7 +1605,6 @@ impl PiccoApp {
             match progress {
                 MovieProgress::Frames(done, total) => {
                     self.movie_frames = (done, total);
-                    self.status = tr!("Preparing photo {done} of {total}…", done = done, total = total);
                 }
                 MovieProgress::Finished(result) => finished = Some(result),
             }
@@ -1464,10 +1613,10 @@ impl PiccoApp {
             self.movie_job = None;
             match result {
                 Ok(path) => {
-                    self.status = tr!("Movie saved to {path}", path = path.display());
+                    self.toasts.say(tr!("Movie saved to {path}", path = path.display()));
                     self.add_file(path);
                 }
-                Err(e) => self.status = tr!("Could not make the movie: {e}", e = e),
+                Err(e) => self.toasts.warn(tr!("Could not make the movie: {e}", e = e)),
             }
         }
     }
@@ -1505,7 +1654,7 @@ impl PiccoApp {
             if folder.rename_album(token, name)
                 && let Err(e) = folder.ini.save(&folder.ini_path)
             {
-                self.status = tr!("Could not write {path}: {e}", path = folder.ini_path.display(), e = e);
+                self.toasts.warn(tr!("Could not write {path}: {e}", path = folder.ini_path.display(), e = e));
                 return;
             }
         }
@@ -1516,7 +1665,7 @@ impl PiccoApp {
             self.store_album_file(album);
         }
         self.albums_dirty = true;
-        self.status = tr!("Renamed the album to \"{name}\"", name = name);
+        self.toasts.say(tr!("Renamed the album to \"{name}\"", name = name));
     }
 
     /// Deletes the album: its declarations, its photos' membership and its
@@ -1526,21 +1675,21 @@ impl PiccoApp {
         for folder in &mut self.folders {
             let (left, changed) = folder.forget_album(token);
             if changed && let Err(e) = folder.save_metas(&left) {
-                self.status = tr!("Could not write {path}: {e}", path = folder.ini_path.display(), e = e);
+                self.toasts.warn(tr!("Could not write {path}: {e}", path = folder.ini_path.display(), e = e));
                 return;
             }
         }
         if self.persist_settings
             && let Err(e) = album_file::remove(token)
         {
-            self.status = tr!("Could not delete the album file: {e}", e = e);
+            self.toasts.warn(tr!("Could not delete the album file: {e}", e = e));
             return;
         }
         self.album_files.borrow_mut().remove(token);
         if self.source == Some(Source::Album(token.to_owned())) {
             self.source = (!self.folders.is_empty()).then_some(Source::Folder(0));
         }
-        self.status = tr!("Deleted the album \"{name}\"", name = name);
+        self.toasts.say(tr!("Deleted the album \"{name}\"", name = name));
     }
 
     /// Delete: in an album the targets leave the album and the files stay;
@@ -1556,14 +1705,16 @@ impl PiccoApp {
             }
             return;
         };
+        let next = self.photo_after(&targets);
         self.edit_files(&targets, |meta| meta.albums.retain(|t| t != &token));
         self.selection.clear();
+        self.show_after_delete(next);
         let name = self.album_name(&token).unwrap_or_default();
-        self.status = tr!(
+        self.toasts.say(tr!(
             "Took {photos} out of \"{name}\"; the files stay",
             photos = plural(targets.len(), "photo"),
             name = name
-        );
+        ));
     }
 
     /// Puts the targets into an album, declaring it in each affected folder.
@@ -1579,7 +1730,7 @@ impl PiccoApp {
                 meta.albums.push(token.to_owned());
             }
         });
-        self.status = tr!("Added {photos} to \"{name}\"", photos = plural(targets.len(), "photo"), name = name);
+        self.toasts.say(tr!("Added {photos} to \"{name}\"", photos = plural(targets.len(), "photo"), name = name));
     }
 
     /// Folders (or files, by their folder) dropped from the file manager join
@@ -1603,10 +1754,10 @@ impl PiccoApp {
         if added > 0 {
             self.set_rules(ctx, rules);
         }
-        self.status = match added {
+        self.toasts.say(match added {
             0 => tr!("Those are already in Picco.").to_owned(),
             n => tr!("Added {folders} to Picco", folders = plural(n, "folder")),
-        };
+        });
     }
 
     /// While dragging: a note at the pointer, and a hint when files from the
@@ -1672,7 +1823,8 @@ impl PiccoApp {
         }
         let name = self.folders.get(dest).map(|f| f.name.clone()).unwrap_or_default();
         self.rescan(ctx);
-        self.status = match failed.first() {
+        let say = if failed.is_empty() { crate::toast::Toasts::say } else { crate::toast::Toasts::warn };
+        let text = match failed.first() {
             None => tr!("Moved {files} to \"{name}\"", files = plural(moved, "file"), name = name),
             Some(first) => {
                 tr!(
@@ -1683,6 +1835,7 @@ impl PiccoApp {
                 )
             }
         };
+        say(&mut self.toasts, text);
     }
 
     /// Full-screen photo viewing: the window fills the screen and only the
@@ -1695,6 +1848,7 @@ impl PiccoApp {
     }
 
     fn start_slideshow(&mut self, ctx: &egui::Context) {
+        self.slideshow_only.clear();
         let listing = self.stepping_listing();
         if listing.is_empty() {
             return;
@@ -1707,7 +1861,8 @@ impl PiccoApp {
     }
 
     fn slideshow(&mut self, ui: &mut egui::Ui, back: ReturnTo) {
-        let listing = self.stepping_listing();
+        let listing =
+            if self.slideshow_only.is_empty() { self.stepping_listing() } else { self.slideshow_only.clone() };
         let files: Vec<MediaFile> = listing.iter().filter_map(|&at| self.file(at).cloned()).collect();
         let Some(show) = self.slideshow.as_mut() else {
             self.view = View::Library;
@@ -1724,6 +1879,7 @@ impl PiccoApp {
         self.current = listing.get(show.index).copied();
         if let Some(SlideshowAction::Exit) = action {
             self.slideshow = None;
+            self.slideshow_only.clear();
             self.view = if back == ReturnTo::Photo { View::Photo } else { View::Library };
             ui.ctx().send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
         }
@@ -1740,7 +1896,7 @@ impl PiccoApp {
         if folder.files.iter().any(|f| f.path == path) {
             return;
         }
-        self.status = tr!("Saved {path}", path = path.display());
+        self.toasts.say(tr!("Saved {path}", path = path.display()));
         folder.files.push(MediaFile::new(path, kind));
         folder.files.sort_by(|a, b| library::natural_cmp(&a.name(), &b.name()));
         // Indices in this folder moved; keep pointing at the same photo.
@@ -1809,120 +1965,252 @@ impl PiccoApp {
         self.search.clear();
     }
 
-    fn menu_bar(&mut self, ui: &mut egui::Ui) {
-        egui::MenuBar::new().ui(ui, |ui| {
-            ui.menu_button(tr!("File"), |ui| {
-                if ui.button(tr!("Add Folder to Picco…")).clicked() {
-                    self.open_folder_manager();
-                }
-                if ui.button(tr!("Rescan Folders")).clicked() {
-                    self.rescan(ui.ctx());
-                }
-                ui.separator();
-                let any = !self.targets().is_empty();
-                ui.add_enabled_ui(any, |ui| self.file_menu(ui));
-                ui.separator();
-                if ui.button(tr!("Exit")).clicked() {
-                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
-                }
+    /// The bar at the top: the menu, the logo with the section, and in the
+    /// library the search, what to show and the thumbnail size.
+    fn top_bar(&mut self, ui: &mut egui::Ui) {
+        let p = crate::theme::palette(ui);
+        ui.horizontal(|ui| {
+            ui.set_min_height(40.0);
+            let button =
+                egui::Button::new(icons::atom(icons::MENU)).frame_when_inactive(false).min_size(egui::vec2(36.0, 36.0));
+            let (menu, _) = egui::containers::menu::MenuButton::from_button(button).ui(ui, |ui| self.app_menu(ui));
+            icons::named(menu, tr!("Menu"));
+            let mark = self.mark.get_or_insert_with(|| crate::logo::mark(ui.ctx()));
+            ui.add(egui::Image::new((mark.id(), egui::vec2(24.0, 24.0))));
+            // One label, so it reads "Picco / Places", apart from the Places row.
+            let mut crumbs = egui::text::LayoutJob::default();
+            let part = |font, color| egui::TextFormat {
+                font_id: font,
+                color,
+                valign: egui::Align::Center,
+                ..Default::default()
+            };
+            crumbs.append("Picco", 0.0, part(crate::theme::weight(crate::theme::SEMIBOLD, 15.0), p.text));
+            crumbs.append("/", 10.0, part(egui::FontId::proportional(13.0), p.text_faint));
+            let section = self.section_name();
+            crumbs.append(&section, 10.0, part(egui::FontId::proportional(13.0), p.text_soft));
+            let label = ui.add(egui::Label::new(crumbs).truncate());
+            label.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("Picco / {section}")));
+            if self.view != View::Library {
+                return;
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                ui.label(egui::RichText::new(icons::SQUARE).font(icons::font(18.0)).color(p.text_faint));
+                ui.spacing_mut().slider_width = 110.0;
+                let slider = egui::Slider::new(&mut self.thumb_size, MIN_THUMB..=MAX_THUMB).show_value(false);
+                icons::named(ui.add(slider), tr!("Thumbnail size"));
+                ui.label(egui::RichText::new(icons::GRID).font(icons::font(14.0)).color(p.text_faint));
+                ui.add_space(4.0);
+                self.show_switch(ui, &p);
+                // The search sits in the middle of the room left.
+                let width = ui.available_width().min(460.0);
+                ui.add_space((ui.available_width() - width) / 2.0);
+                self.search_field(ui, &p, width);
             });
-            ui.menu_button(tr!("Edit"), |ui| {
-                if ui.button(tr!("Select All")).on_hover_text("Ctrl+A").clicked() {
-                    self.select_all();
+        });
+    }
+
+    /// Where in the library we are, for the top bar.
+    fn section_name(&self) -> String {
+        if !self.search.trim().is_empty() {
+            return tr!("Search results").into();
+        }
+        match &self.source {
+            Some(Source::All) => tr!("All Photos").into(),
+            Some(Source::Starred) => tr!("Starred Photos").into(),
+            Some(Source::Tray) => tr!("Photo Tray").into(),
+            Some(Source::Album(_)) => tr!("Albums").into(),
+            Some(Source::Month(_)) => tr!("Timeline").into(),
+            Some(Source::Place(_)) => tr!("Places").into(),
+            Some(Source::Duplicates) => tr!("Duplicate Files").into(),
+            Some(Source::Folder(_)) | None => tr!("Folders").into(),
+        }
+    }
+
+    /// All photos, starred only or videos only, as one switch.
+    fn show_switch(&mut self, ui: &mut egui::Ui, p: &crate::theme::Palette) {
+        let frame = egui::Frame::new()
+            .fill(p.field)
+            .stroke(egui::Stroke::new(1.0, p.float_line))
+            .corner_radius(9)
+            .inner_margin(3);
+        frame.show(ui, |ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            ui.spacing_mut().button_padding = egui::vec2(10.0, 5.0);
+            ui.visuals_mut().selection.bg_fill = p.picked;
+            ui.visuals_mut().selection.stroke.color = p.text;
+            // Right to left, as the bar is laid out.
+            let all = !self.starred_only && !self.videos_only;
+            if ui.add(egui::Button::selectable(self.videos_only, (icons::atom(icons::VIDEO), tr!("Video")))).clicked() {
+                (self.starred_only, self.videos_only) = (false, true);
+            }
+            let star = (icons::atom_in(icons::STAR, p.star), tr!("Starred"));
+            if ui.add(egui::Button::selectable(self.starred_only, star)).clicked() {
+                (self.starred_only, self.videos_only) = (true, false);
+            }
+            if ui.add(egui::Button::selectable(all, tr!("All"))).clicked() {
+                (self.starred_only, self.videos_only) = (false, false);
+            }
+        });
+    }
+
+    fn search_field(&mut self, ui: &mut egui::Ui, p: &crate::theme::Palette, width: f32) {
+        let frame = egui::Frame::new()
+            .fill(p.field)
+            .stroke(egui::Stroke::new(1.0, p.float_line))
+            .corner_radius(9)
+            .inner_margin(egui::Margin { left: 12, right: 8, top: 0, bottom: 0 });
+        frame.show(ui, |ui| {
+            let size = egui::vec2((width - 22.0).max(0.0), 34.0);
+            ui.allocate_ui_with_layout(size, egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                ui.label(egui::RichText::new(icons::SEARCH).font(icons::font(15.0)).color(p.text_faint));
+                let shortcut =
+                    ui.ctx().format_shortcut(&egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::F));
+                let keycap = ui.painter().layout_no_wrap(
+                    shortcut.replace('+', " "),
+                    egui::FontId::proportional(11.0),
+                    p.text_faint,
+                );
+                let keycap_size = keycap.size() + egui::vec2(12.0, 4.0);
+                let keycap_width = keycap_size.x + 8.0;
+                let search = ui.add(
+                    egui::TextEdit::singleline(&mut self.search)
+                        .hint_text(tr!("File name, folder, caption, tag"))
+                        .frame(egui::Frame::NONE)
+                        .desired_width((ui.available_width() - keycap_width).max(40.0)),
+                );
+                search.widget_info(|| egui::WidgetInfo::text_edit(true, "", &self.search, tr!("Search")));
+                if self.focus_search {
+                    search.request_focus();
+                    self.focus_search = false;
                 }
-                if ui.button(tr!("Invert Selection")).on_hover_text("Ctrl+I").clicked() {
-                    self.invert_selection();
+                if search.lost_focus() {
+                    // Enter confirms the search; it should not open a photo too.
+                    ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
                 }
-                if ui.button(tr!("Clear Selection")).on_hover_text("Ctrl+D").clicked() {
+                if search.changed() {
                     self.selection.clear();
+                    self.current = None;
                 }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let (rect, _) = ui.allocate_exact_size(keycap_size, egui::Sense::hover());
+                    let stroke = egui::Stroke::new(1.0, p.float_line);
+                    ui.painter().rect_stroke(rect, 5, stroke, egui::StrokeKind::Inside);
+                    ui.painter().galley(rect.center() - keycap.size() / 2.0, keycap, p.text_faint);
+                });
+            });
+        });
+    }
+
+    /// Everything the menu bar of old held, under the menu button.
+    fn app_menu(&mut self, ui: &mut egui::Ui) {
+        ui.menu_button(tr!("File"), |ui| {
+            if ui.button(tr!("Add Folder to Picco…")).clicked() {
+                self.open_folder_manager();
+            }
+            if ui.button(tr!("Rescan Folders")).clicked() {
+                self.rescan(ui.ctx());
+            }
+            ui.separator();
+            let any = !self.targets().is_empty();
+            ui.add_enabled_ui(any, |ui| self.file_menu(ui));
+            ui.separator();
+            if ui.button(tr!("Exit")).clicked() {
+                ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+        });
+        ui.menu_button(tr!("Edit"), |ui| {
+            if ui.button(tr!("Select All")).on_hover_text("Ctrl+A").clicked() {
+                self.select_all();
+            }
+            if ui.button(tr!("Invert Selection")).on_hover_text("Ctrl+I").clicked() {
+                self.invert_selection();
+            }
+            if ui.button(tr!("Clear Selection")).on_hover_text("Ctrl+D").clicked() {
+                self.selection.clear();
+            }
+            ui.separator();
+            let copy = ui.add_enabled(!self.targets().is_empty(), egui::Button::new(tr!("Copy")));
+            if copy.on_hover_text(tr!("Ctrl+C: copy the files, to paste into a chat or a folder")).clicked() {
+                self.copy_files();
+            }
+            if ui.add_enabled(self.current.is_some(), egui::Button::new(tr!("Copy All Effects"))).clicked() {
+                self.copy_effects();
+            }
+            if ui.add_enabled(self.copied_filters.is_some(), egui::Button::new(tr!("Paste All Effects"))).clicked() {
+                self.paste_effects();
+            }
+        });
+        ui.menu_button(tr!("View"), |ui| {
+            if ui.button(tr!("Slideshow")).on_hover_text("Ctrl+4").clicked() {
+                self.start_slideshow(ui.ctx());
+            }
+            ui.menu_button(tr!("Thumbnail Captions"), |ui| {
+                for (mode, label) in CaptionMode::ALL {
+                    ui.radio_value(&mut self.captions, mode, crate::i18n::tr(label));
+                }
+            });
+            ui.menu_button(tr!("Sort"), |ui| {
+                ui.radio_value(&mut self.sort_by, SortBy::Name, tr!("By Name"));
+                ui.radio_value(&mut self.sort_by, SortBy::Date, tr!("By Date Taken"));
+                ui.radio_value(&mut self.sort_by, SortBy::Size, tr!("By Size"));
+                let in_album = matches!(self.source, Some(Source::Album(_)));
+                ui.add_enabled_ui(in_album, |ui| {
+                    ui.radio_value(&mut self.sort_by, SortBy::Custom, tr!("Custom Order"))
+                        .on_hover_text(tr!("The album's own order: drag photos to arrange them"))
+                        .on_disabled_hover_text(tr!("Albums only"));
+                });
                 ui.separator();
-                let copy = ui.add_enabled(!self.targets().is_empty(), egui::Button::new(tr!("Copy")));
-                if copy.on_hover_text(tr!("Ctrl+C: copy the files, to paste into a chat or a folder")).clicked() {
-                    self.copy_files();
-                }
-                if ui.add_enabled(self.current.is_some(), egui::Button::new(tr!("Copy All Effects"))).clicked() {
-                    self.copy_effects();
-                }
-                if ui.add_enabled(self.copied_filters.is_some(), egui::Button::new(tr!("Paste All Effects"))).clicked()
-                {
-                    self.paste_effects();
-                }
+                ui.checkbox(&mut self.reverse, tr!("Reverse Order"));
             });
-            ui.menu_button(tr!("View"), |ui| {
-                if ui.button(tr!("Slideshow")).on_hover_text("Ctrl+4").clicked() {
-                    self.start_slideshow(ui.ctx());
-                }
-                ui.add(egui::Slider::new(&mut self.thumb_size, MIN_THUMB..=MAX_THUMB).text(tr!("Thumbnail size")));
-                ui.menu_button(tr!("Thumbnail Captions"), |ui| {
-                    for (mode, label) in CaptionMode::ALL {
-                        ui.radio_value(&mut self.captions, mode, crate::i18n::tr(label));
-                    }
-                });
-                ui.menu_button(tr!("Sort"), |ui| {
-                    ui.radio_value(&mut self.sort_by, SortBy::Name, tr!("By Name"));
-                    ui.radio_value(&mut self.sort_by, SortBy::Date, tr!("By Date Taken"));
-                    ui.radio_value(&mut self.sort_by, SortBy::Size, tr!("By Size"));
-                    let in_album = matches!(self.source, Some(Source::Album(_)));
-                    ui.add_enabled_ui(in_album, |ui| {
-                        ui.radio_value(&mut self.sort_by, SortBy::Custom, tr!("Custom Order"))
-                            .on_hover_text(tr!("The album's own order: drag photos to arrange them"))
-                            .on_disabled_hover_text(tr!("Albums only"));
-                    });
-                    ui.separator();
-                    ui.checkbox(&mut self.reverse, tr!("Reverse Order"));
-                });
-                ui.checkbox(&mut self.show_info, tr!("Properties and Tags")).on_hover_text("Alt+Enter, Ctrl+K");
-                ui.checkbox(&mut self.show_filmstrip, tr!("Filmstrip"))
-                    .on_hover_text(tr!("Neighbouring photos above the open one"));
-                ui.checkbox(&mut self.show_hidden, tr!("Hidden Pictures"));
-                if ui
-                    .checkbox(&mut self.show_tray, tr!("Photo Tray"))
-                    .on_hover_text(tr!("Hold photos from any folders to show, export or glue them together"))
-                    .changed()
-                    && !self.show_tray
-                    && self.source == Some(Source::Tray)
-                {
-                    self.select_source(Source::Starred);
-                }
-            });
-            ui.menu_button(tr!("Picture"), |ui| {
-                let any = !self.targets().is_empty();
-                ui.add_enabled_ui(any, |ui| self.picture_menu(ui));
-            });
-            ui.menu_button(tr!("Create"), |ui| {
-                let photos = self.targets().len();
-                if ui
-                    .add_enabled(photos > 0, egui::Button::new(tr!("Movie…")))
-                    .on_hover_text(tr!("From the selected photos"))
-                    .clicked()
-                {
-                    self.open_movie_dialog();
-                }
-                if ui
-                    .button(tr!("Picture Collage…"))
-                    .on_hover_text(tr!("From the selected photos, or all shown"))
-                    .clicked()
-                {
-                    self.open_collage(ui.ctx());
-                }
-            });
-            ui.menu_button(tr!("Tools"), |ui| {
-                if ui.button(tr!("Show Duplicate Files")).clicked() {
-                    self.find_duplicates(ui.ctx());
-                }
-                if ui.button(tr!("Options…")).clicked() {
-                    self.show_options = true;
-                }
-            });
-            ui.menu_button(tr!("Help"), |ui| {
-                if ui.button(tr!("Keyboard Shortcuts")).on_hover_text("F1").clicked() {
-                    self.show_shortcuts = true;
-                }
-                if ui.button(tr!("About Picco")).clicked() {
-                    self.show_about = true;
-                }
-            });
+            ui.checkbox(&mut self.show_info, tr!("Properties and Tags")).on_hover_text("Alt+Enter, Ctrl+K");
+            ui.checkbox(&mut self.show_filmstrip, tr!("Filmstrip"))
+                .on_hover_text(tr!("Neighbouring photos above the open one"));
+            ui.checkbox(&mut self.show_hidden, tr!("Hidden Pictures"));
+            if ui
+                .checkbox(&mut self.show_tray, tr!("Photo Tray"))
+                .on_hover_text(tr!("Hold photos from any folders to show, export or glue them together"))
+                .changed()
+                && !self.show_tray
+                && self.source == Some(Source::Tray)
+            {
+                self.select_source(Source::Starred);
+            }
+        });
+        ui.menu_button(tr!("Picture"), |ui| {
+            let any = !self.targets().is_empty();
+            ui.add_enabled_ui(any, |ui| self.picture_menu(ui));
+        });
+        ui.menu_button(tr!("Create"), |ui| {
+            let photos = self.targets().len();
+            if ui
+                .add_enabled(photos > 0, egui::Button::new(tr!("Movie…")))
+                .on_hover_text(tr!("From the selected photos"))
+                .clicked()
+            {
+                self.open_movie_dialog();
+            }
+            if ui.button(tr!("Picture Collage…")).on_hover_text(tr!("From the selected photos, or all shown")).clicked()
+            {
+                self.open_collage(ui.ctx());
+            }
+        });
+        ui.menu_button(tr!("Tools"), |ui| {
+            if ui.button(tr!("Show Duplicate Files")).clicked() {
+                self.find_duplicates(ui.ctx());
+            }
+            if ui.button(tr!("Options…")).clicked() {
+                self.show_options = true;
+            }
+        });
+        ui.menu_button(tr!("Help"), |ui| {
+            if ui.button(tr!("Keyboard Shortcuts")).on_hover_text("F1").clicked() {
+                self.show_shortcuts = true;
+            }
+            if ui.button(tr!("About Picco")).clicked() {
+                self.show_about = true;
+            }
         });
     }
 
@@ -1963,6 +2251,7 @@ impl PiccoApp {
     fn open_export(&mut self) {
         let name = match &self.source {
             Some(Source::Folder(i)) => self.folders.get(*i).map(|f| f.name.clone()),
+            Some(Source::All) => Some("All Photos".to_owned()),
             Some(Source::Starred) => Some("Starred".to_owned()),
             Some(Source::Album(token)) => self.album_name(token),
             Some(Source::Duplicates) => Some("Duplicates".to_owned()),
@@ -2002,29 +2291,29 @@ impl PiccoApp {
         let Some(rx) = &self.export_job else { return };
         while let Ok(progress) = rx.try_recv() {
             match progress {
-                ExportProgress::Failed(message) => self.status = message,
+                ExportProgress::Failed(message) => self.toasts.warn(message),
                 ExportProgress::Done { done, total, failed, dir } => {
+                    // The progress window counts; the end gets a message.
                     self.export_count = (done, total);
-                    self.status = if done < total {
-                        tr!("Exporting {done} of {total}…", done = done, total = total)
-                    } else if failed == 0 {
-                        tr!(
+                    if done < total {
+                        continue;
+                    }
+                    if failed == 0 {
+                        self.toasts.say(tr!(
                             "Exported {pictures} to {folder}",
                             pictures = plural(total, "picture"),
                             folder = dir.display()
-                        )
+                        ));
                     } else {
-                        tr!(
+                        self.toasts.warn(tr!(
                             "Exported {done} of {total}; {failed} failed",
                             done = total - failed,
                             total = total,
                             failed = failed
-                        )
-                    };
-                    if done == total {
-                        self.export_job = None;
-                        return;
+                        ));
                     }
+                    self.export_job = None;
+                    return;
                 }
             }
         }
@@ -2044,7 +2333,8 @@ impl PiccoApp {
                     self.thumbs.invalidate(&path);
                 }
                 Err(e) => {
-                    self.status = crate::i18n::fill(crate::i18n::tr(failed), &[("path", &path.display()), ("e", &e)]);
+                    self.toasts
+                        .warn(crate::i18n::fill(crate::i18n::tr(failed), &[("path", &path.display()), ("e", &e)]));
                     return done;
                 }
             }
@@ -2055,10 +2345,10 @@ impl PiccoApp {
     fn save_targets(&mut self) {
         let done = self.for_each_target(tr_mark!("Could not save {path}: {e}"), export::save_in_place);
         if done > 0 {
-            self.status = format!(
+            self.toasts.say(format!(
                 "Saved {}. Originals are in .picasaoriginals; Revert brings them back.",
                 plural(done, "picture")
-            );
+            ));
         }
     }
 
@@ -2068,7 +2358,7 @@ impl PiccoApp {
             let Some(file) = self.file(at) else { continue };
             match export::save_copy(file) {
                 Ok(path) => added.push(path),
-                Err(e) => self.status = tr!("Could not save a copy of {file}: {e}", file = file.name(), e = e),
+                Err(e) => self.toasts.warn(tr!("Could not save a copy of {file}: {e}", file = file.name(), e = e)),
             }
         }
         for path in added {
@@ -2081,7 +2371,7 @@ impl PiccoApp {
             if export::has_backup(folder, i) { export::revert(folder, i) } else { Ok(()) }
         });
         if done > 0 {
-            self.status = tr!("Reverted. The edits are back in the edit stack, where Undo can reach them.").into();
+            self.toasts.say(tr!("Reverted. The edits are back in the edit stack, where Undo can reach them."));
         }
     }
 
@@ -2097,7 +2387,7 @@ impl PiccoApp {
         if let Some(file) = self.current.and_then(|at| self.file(at))
             && let Err(e) = fileops::reveal(&file.path)
         {
-            self.status = tr!("Could not open the file manager: {e}", e = e);
+            self.toasts.warn(tr!("Could not open the file manager: {e}", e = e));
         }
     }
 
@@ -2105,11 +2395,42 @@ impl PiccoApp {
         if let Some(file) = self.current.and_then(|at| self.file(at))
             && let Err(e) = fileops::open_external(&file.path)
         {
-            self.status = tr!("Could not open {file}: {e}", file = file.name(), e = e);
+            self.toasts.warn(tr!("Could not open {file}: {e}", file = file.name(), e = e));
         }
     }
 
+    /// In the viewer, the photo to show once `gone` leave: the next one, else
+    /// the one before. By path, as deleting moves the indices along.
+    fn photo_after(&mut self, gone: &[FileRef]) -> Option<PathBuf> {
+        if self.view != View::Photo {
+            return None;
+        }
+        let listing = self.stepping_listing();
+        let at = listing.iter().position(|&r| Some(r) == self.current)?;
+        let next = listing[at..].iter().chain(listing[..at].iter().rev()).find(|r| !gone.contains(r))?;
+        self.file(*next).map(|f| f.path.clone())
+    }
+
+    /// After a delete the viewer goes on to `next` ([`Self::photo_after`]);
+    /// with none, it finds no photo and goes back to the library.
+    fn show_after_delete(&mut self, next: Option<PathBuf>) {
+        if self.view != View::Photo {
+            return;
+        }
+        let at = next.and_then(|path| {
+            self.folders
+                .iter()
+                .enumerate()
+                .find_map(|(fi, folder)| folder.files.iter().position(|f| f.path == path).map(|i| (fi, i)))
+        });
+        self.current = at;
+        self.selection = at.into_iter().collect();
+    }
+
     fn trash(&mut self, files: Vec<FileRef>) {
+        let next = self.photo_after(&files);
+        // A playing video keeps its file open, and Windows will not move an open file.
+        self.viewer.stop_video();
         // Highest indices first, so earlier ones stay valid.
         let mut files = files;
         files.sort_unstable_by(|a, b| b.cmp(a));
@@ -2122,18 +2443,16 @@ impl PiccoApp {
                     self.albums_dirty = true;
                 }
                 Err(e) => {
-                    self.status = tr!("Could not move to the trash: {e}", e = e);
+                    self.toasts.warn(tr!("Could not move to the trash: {e}", e = e));
                     break;
                 }
             }
         }
         self.selection.clear();
         self.current = None;
-        if self.view == View::Photo {
-            self.view = View::Library;
-        }
+        self.show_after_delete(next);
         if moved > 0 {
-            self.status = tr!("Moved {files} to the trash. It's not gone gone.", files = plural(moved, "file"));
+            self.toasts.say(tr!("Moved {files} to the trash. It's not gone gone.", files = plural(moved, "file")));
         }
     }
 
@@ -2203,7 +2522,7 @@ impl PiccoApp {
         if ui.button(tr!("Locate on Disk")).clicked()
             && let Err(e) = fileops::open_external(&path)
         {
-            self.status = tr!("Could not open the file manager: {e}", e = e);
+            self.toasts.warn(tr!("Could not open the file manager: {e}", e = e));
         }
         if ui.button(tr!("Copy Full Path")).clicked() {
             ui.ctx().copy_text(path.display().to_string());
@@ -2221,7 +2540,7 @@ impl PiccoApp {
             rules.set_in_library(&path, false);
             let name = Folder::file_name(&path);
             self.set_rules(ui.ctx(), rules);
-            self.status = tr!("Left out {name}. File > Add Folder to Picco brings it back.", name = name);
+            self.toasts.say(tr!("Left out {name}. File > Add Folder to Picco brings it back.", name = name));
         }
     }
 
@@ -2282,164 +2601,191 @@ impl PiccoApp {
     }
 
     fn folder_list(&mut self, ui: &mut egui::Ui) {
-        ui.heading(tr!("Library"));
-        ui.separator();
+        let p = crate::theme::palette(ui);
+        let footer = egui::Frame::new().inner_margin(egui::Margin { left: 0, right: 0, top: 10, bottom: 4 });
+        egui::Panel::bottom("library_footer").frame(footer).show(ui, |ui| self.library_footer(ui, &p));
         // One scroll for the whole list: an open Timeline or Places can be
         // taller than the window.
-        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| self.library_sections(ui));
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            ui.add_space(4.0);
+            ui.spacing_mut().item_spacing.y = 1.0;
+            self.library_sections(ui, &p);
+        });
     }
 
-    fn library_sections(&mut self, ui: &mut egui::Ui) {
+    /// Under the list: Add Folder, and how much the library holds.
+    fn library_footer(&mut self, ui: &mut egui::Ui, p: &crate::theme::Palette) {
+        let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 36.0), egui::Sense::click());
+        let fill = if response.hovered() { p.hover } else { egui::Color32::TRANSPARENT };
+        ui.painter().rect_filled(rect, crate::theme::RADIUS, fill);
+        let r = rect.shrink(0.5);
+        let corners = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()];
+        ui.painter().extend(egui::Shape::dashed_line(&corners, egui::Stroke::new(1.0, p.float_line), 4.0, 3.0));
+        let text = tr!("Add Folder…");
+        let galley = ui.painter().layout_no_wrap(text.into(), egui::FontId::proportional(13.0), p.text);
+        let width = icons::SIZE + 8.0 + galley.size().x;
+        let left = rect.center().x - width / 2.0;
+        icons::paint(
+            ui.painter(),
+            egui::pos2(left + icons::SIZE / 2.0, rect.center().y),
+            icons::PLUS,
+            icons::SIZE,
+            p.text,
+        );
+        ui.painter().galley(
+            egui::pos2(left + icons::SIZE + 8.0, rect.center().y - galley.size().y / 2.0),
+            galley,
+            p.text,
+        );
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, text));
+        if response.on_hover_text(tr!("Choose the folders Picco shows")).clicked() {
+            self.open_folder_manager();
+        }
+        ui.add_space(4.0);
+        let files: usize = self.folders.iter().map(|f| f.files.len()).sum();
+        let bytes: u64 = self.folders.iter().flat_map(|f| &f.files).map(|f| f.size).sum();
+        let summary = [plural(files, "photo"), plural(self.folders.len(), "folder"), crate::info::human_size(bytes)];
+        ui.horizontal(|ui| {
+            ui.add_space(4.0);
+            ui.label(egui::RichText::new(summary.join(" · ")).size(12.0).color(p.text_faint));
+        });
+    }
+
+    fn library_sections(&mut self, ui: &mut egui::Ui, p: &crate::theme::Palette) {
+        let all: usize = self.folders.iter().map(|f| f.files.len()).sum();
+        let row = NavRow::new(Some(icons::IMAGE), tr!("All Photos")).count(all);
+        if nav_row(ui, p, row.selected(self.source == Some(Source::All))).0.clicked() {
+            self.select_source(Source::All);
+        }
         let starred = self.folders.iter().flat_map(|f| &f.files).filter(|f| f.meta.star).count();
-        if ui
-            .selectable_label(self.source == Some(Source::Starred), format!("★ {}  ({starred})", tr!("Starred Photos")))
-            .clicked()
-        {
+        let row = NavRow::new(Some(icons::STAR), tr!("Starred Photos")).count(starred);
+        if nav_row(ui, p, row.selected(self.source == Some(Source::Starred))).0.clicked() {
             self.select_source(Source::Starred);
         }
-        if self.show_tray
-            && !self.tray.is_empty()
-            && ui
-                .selectable_label(
-                    self.source == Some(Source::Tray),
-                    format!("{}  ({})", tr!("Photo Tray"), self.tray.len()),
-                )
-                .clicked()
-        {
-            self.select_source(Source::Tray);
-        }
-        let albums = self.album_list();
-        let mut picked_album = None;
-        if !albums.is_empty() {
-            let open = self.section_open("albums", true);
-            let section = egui::CollapsingHeader::new(egui::RichText::new(tr!("Albums")).strong())
-                .id_salt("albums")
-                .open(Some(open))
-                .show(ui, |ui| {
-                    for (token, name, count) in &albums {
-                        let open = self.source == Some(Source::Album(token.clone()));
-                        let response = ui.selectable_label(open, format!("{name}  ({count})"));
-                        if response.clicked() {
-                            picked_album = Some(token.clone());
-                        }
-                        if let Some(drag) = drop_target(ui, &response) {
-                            self.selection = drag.0.iter().copied().collect();
-                            self.add_to_album(token, name);
-                        }
-                        response.context_menu(|ui| {
-                            if ui.button(tr!("Rename Album…")).clicked() {
-                                self.album_rename = Some((token.clone(), name.clone()));
-                            }
-                            if ui.button(tr!("Delete Album…")).clicked() {
-                                self.confirm_album_delete = Some(token.clone());
-                            }
-                        });
-                    }
-                });
-            self.section_clicked(&section.header_response, "albums", open);
-        }
-        if let Some(token) = picked_album {
-            self.select_source(Source::Album(token));
+        if self.show_tray && !self.tray.is_empty() {
+            let row = NavRow::new(Some(icons::TRAY), tr!("Photo Tray")).count(self.tray.len());
+            if nav_row(ui, p, row.selected(self.source == Some(Source::Tray))).0.clicked() {
+                self.select_source(Source::Tray);
+            }
         }
         let mut picked_source = None;
         let months = library::months(&self.folders);
         if !months.is_empty() {
             let open = self.section_open("timeline", false);
-            let section =
-                egui::CollapsingHeader::new(tr!("Timeline")).id_salt("timeline").open(Some(open)).show(ui, |ui| {
-                    let mut years: Vec<(&str, Vec<&(String, usize)>)> = Vec::new();
-                    for entry in &months {
-                        match years.last_mut() {
-                            Some((year, list)) if *year == &entry.0[..4] => list.push(entry),
-                            _ => years.push((&entry.0[..4], vec![entry])),
+            let row = NavRow::new(Some(icons::CLOCK), tr!("Timeline")).open(open);
+            self.section_clicked(nav_row(ui, p, row), "timeline", open);
+            if open {
+                let mut years: Vec<(&str, Vec<&(String, usize)>)> = Vec::new();
+                for entry in &months {
+                    match years.last_mut() {
+                        Some((year, list)) if *year == &entry.0[..4] => list.push(entry),
+                        _ => years.push((&entry.0[..4], vec![entry])),
+                    }
+                }
+                for (year, list) in years {
+                    let total: usize = list.iter().map(|(_, n)| n).sum();
+                    let key = format!("timeline/{year}");
+                    let year_open = self.section_open(&key, false);
+                    let row = NavRow::new(None, year).count(total).depth(1).open(year_open);
+                    self.section_clicked(nav_row(ui, p, row), &key, year_open);
+                    if !year_open {
+                        continue;
+                    }
+                    for (key, count) in list {
+                        let label = crate::i18n::month_label(key);
+                        let row = NavRow::new(None, &label).count(*count).depth(2);
+                        if nav_row(ui, p, row.selected(self.source == Some(Source::Month(key.clone())))).0.clicked() {
+                            picked_source = Some(Source::Month(key.clone()));
                         }
                     }
-                    for (year, list) in years {
-                        let total: usize = list.iter().map(|(_, n)| n).sum();
-                        let key = format!("timeline/{year}");
-                        let year_open = self.section_open(&key, false);
-                        let header = egui::CollapsingHeader::new(format!("{year}  ({total})")).id_salt(year);
-                        let year_section = header.open(Some(year_open)).show(ui, |ui| {
-                            for (key, count) in list {
-                                let open = self.source == Some(Source::Month(key.clone()));
-                                let label = format!("{}  ({count})", crate::i18n::month_label(key));
-                                if ui.selectable_label(open, label).clicked() {
-                                    picked_source = Some(Source::Month(key.clone()));
-                                }
-                            }
-                        });
-                        self.section_clicked(&year_section.header_response, &key, year_open);
-                    }
-                });
-            self.section_clicked(&section.header_response, "timeline", open);
+                }
+            }
         }
         let places = library::places(&self.folders);
         if !places.is_empty() {
             let open = self.section_open("places", false);
-            let section =
-                egui::CollapsingHeader::new(tr!("Places")).id_salt("places").open(Some(open)).show(ui, |ui| {
-                    for place in &places {
-                        let open = self.source == Some(Source::Place(place.key.clone()));
-                        let label = format!("{}  ({})", place.label(), place.members.len());
-                        let response = ui.selectable_label(open, label);
-                        if response.on_hover_text(library::place_coordinates(place.center)).clicked() {
-                            picked_source = Some(Source::Place(place.key.clone()));
-                        }
+            let row = NavRow::new(Some(icons::MAP_PIN), tr!("Places")).open(open);
+            self.section_clicked(nav_row(ui, p, row), "places", open);
+            if open {
+                for place in &places {
+                    let label = place.label();
+                    let selected = self.source == Some(Source::Place(place.key.clone()));
+                    let row = NavRow::new(None, &label).count(place.members.len()).depth(1).selected(selected);
+                    let (response, _) = nav_row(ui, p, row);
+                    if response.on_hover_text(library::place_coordinates(place.center)).clicked() {
+                        picked_source = Some(Source::Place(place.key.clone()));
                     }
-                });
-            self.section_clicked(&section.header_response, "places", open);
+                }
+            }
         }
         if let Some(source) = picked_source {
             self.select_source(source);
         }
-        ui.separator();
-        let id = ui.make_persistent_id("folders");
-        self.restore_state(ui.ctx(), id, "folders");
-        egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, true)
-            .show_header(ui, |ui| {
-                ui.strong(tr!("Folders"));
-                ui.menu_button("…", |ui| self.folder_list_options(ui))
-                    .response
-                    .on_hover_text(tr!("Tree or list, and order"));
-            })
-            .body(|ui| {
-                let mut rows = Vec::new();
-                if self.folder_tree {
-                    for node in self.folder_nodes() {
-                        self.folder_node(ui, &node, "tree", &mut rows);
-                    }
-                } else if self.folder_sort == FolderSort::Date {
-                    let order = self.folder_order();
-                    let mut years: Vec<(String, Vec<usize>)> = Vec::new();
-                    for index in order {
-                        let year = self.folder_first_date(index).get(..4).unwrap_or("?").to_owned();
-                        match years.last_mut() {
-                            Some((y, list)) if *y == year => list.push(index),
-                            _ => years.push((year, vec![index])),
-                        }
-                    }
-                    for (year, list) in years {
-                        let title = format!("{year}  ({})", plural(list.len(), "folder"));
-                        let key = format!("folders/{year}");
-                        let year_open = self.section_open(&key, true);
-                        let year_section = egui::CollapsingHeader::new(title)
-                            .id_salt(("year", &year))
-                            .open(Some(year_open))
-                            .show(ui, |ui| {
-                                for index in list {
-                                    rows.push((index, self.folder_row(ui, index)));
-                                }
-                            });
-                        self.section_clicked(&year_section.header_response, &key, year_open);
-                    }
-                } else {
-                    for index in self.folder_order() {
-                        rows.push((index, self.folder_row(ui, index)));
+
+        ui.add_space(18.0);
+        if nav_header(ui, p, tr!("Albums"), icons::PLUS, tr!("New Album… (Ctrl+N)")).clicked() {
+            self.new_album = Some(String::new());
+        }
+        let mut picked_album = None;
+        for (token, name, count) in &self.album_list() {
+            let row = NavRow::new(Some(icons::ALBUM), name).count(*count);
+            let (response, _) = nav_row(ui, p, row.selected(self.source == Some(Source::Album(token.clone()))));
+            if response.clicked() {
+                picked_album = Some(token.clone());
+            }
+            if let Some(drag) = drop_target(ui, &response) {
+                self.selection = drag.0.iter().copied().collect();
+                self.add_to_album(token, name);
+            }
+            response.context_menu(|ui| {
+                if ui.button(tr!("Rename Album…")).clicked() {
+                    self.album_rename = Some((token.clone(), name.clone()));
+                }
+                if ui.button(tr!("Delete Album…")).clicked() {
+                    self.confirm_album_delete = Some(token.clone());
+                }
+            });
+        }
+        if let Some(token) = picked_album {
+            self.select_source(Source::Album(token));
+        }
+
+        ui.add_space(18.0);
+        let options = |ui: &mut egui::Ui| self.folder_list_options(ui);
+        nav_header_menu(ui, p, tr!("Folders"), icons::LIST_FILTER, tr!("Tree or list, and order"), options);
+        let mut rows = Vec::new();
+        if self.folder_tree {
+            for node in self.folder_nodes() {
+                self.folder_node(ui, p, &node, "tree", 0, &mut rows);
+            }
+        } else if self.folder_sort == FolderSort::Date {
+            let order = self.folder_order();
+            let mut years: Vec<(String, Vec<usize>)> = Vec::new();
+            for index in order {
+                let year = self.folder_first_date(index).get(..4).unwrap_or("?").to_owned();
+                match years.last_mut() {
+                    Some((y, list)) if *y == year => list.push(index),
+                    _ => years.push((year, vec![index])),
+                }
+            }
+            for (year, list) in years {
+                let key = format!("folders/{year}");
+                let year_open = self.section_open(&key, true);
+                let folders = plural(list.len(), "folder");
+                let row = NavRow::new(None, &year).count_text(folders).open(year_open);
+                self.section_clicked(nav_row(ui, p, row), &key, year_open);
+                if year_open {
+                    for index in list {
+                        rows.push((index, self.folder_row(ui, p, index, 1, None).0));
                     }
                 }
-                self.folder_rows_done(ui, rows);
-            });
-        self.note_section(ui.ctx(), id, "folders");
+            }
+        } else {
+            for index in self.folder_order() {
+                rows.push((index, self.folder_row(ui, p, index, 0, None).0));
+            }
+        }
+        self.folder_rows_done(ui, rows);
     }
 
     /// Whether the section `key` is open: as last left, else `default`.
@@ -2447,38 +2793,30 @@ impl PiccoApp {
         self.sections.borrow().get(key).copied().unwrap_or(default)
     }
 
-    /// Opens or closes the section `key` when its header was clicked.
-    fn section_clicked(&self, header: &egui::Response, key: &str, was_open: bool) {
-        if header.clicked() {
+    /// Opens or closes the section `key` when its row or arrow was clicked.
+    fn section_clicked(&self, (row, arrow): (egui::Response, bool), key: &str, was_open: bool) {
+        if row.clicked() || arrow {
             self.sections.borrow_mut().insert(key.to_owned(), !was_open);
         }
     }
 
-    /// Puts back the remembered state of the section with this egui `id`.
-    fn restore_state(&self, ctx: &egui::Context, id: egui::Id, key: &str) {
-        if !self.sections_restored.borrow_mut().insert(key.to_owned()) {
-            return;
-        }
-        if let Some(&open) = self.sections.borrow().get(key) {
-            let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(ctx, id, open);
-            state.set_open(open);
-            state.store(ctx);
-        }
-    }
-
-    /// Remembers whether the section with this egui `id` is open now.
-    fn note_section(&self, ctx: &egui::Context, id: egui::Id, key: &str) {
-        if let Some(state) = egui::collapsing_header::CollapsingState::load(ctx, id) {
-            self.sections.borrow_mut().insert(key.to_owned(), state.is_open());
-        }
-    }
-
-    /// One folder in the list: name and count, a drop target for photos.
-    fn folder_row(&self, ui: &mut egui::Ui, index: usize) -> egui::Response {
+    /// One folder in the list: name and count, a drop target for photos;
+    /// with `open`, an arrow that opens what is in it (true when clicked).
+    fn folder_row(
+        &self,
+        ui: &mut egui::Ui,
+        p: &crate::theme::Palette,
+        index: usize,
+        depth: usize,
+        open: Option<bool>,
+    ) -> (egui::Response, bool) {
         let folder = &self.folders[index];
-        let label = format!("{}  ({})", folder.name, folder.files.len());
-        ui.selectable_label(self.source == Some(Source::Folder(index)), label)
-            .on_hover_text(folder.path.display().to_string())
+        let selected = self.source == Some(Source::Folder(index));
+        let icon = if selected { icons::FOLDER_OPEN } else { icons::FOLDER };
+        let mut row = NavRow::new(Some(icon), &folder.name).count(folder.files.len()).depth(depth).selected(selected);
+        row.open = open;
+        let (response, toggled) = nav_row(ui, p, row);
+        (response.on_hover_text(folder.path.display().to_string()), toggled)
     }
 
     /// Clicks, drops and context menus on the folder rows drawn this frame.
@@ -2499,31 +2837,41 @@ impl PiccoApp {
 
     /// A folder of the tree and, open or closed as last left, what is in it;
     /// `parent` names the branch it hangs from, for remembering that.
-    fn folder_node(&self, ui: &mut egui::Ui, node: &FolderNode, parent: &str, rows: &mut Vec<(usize, egui::Response)>) {
-        let mut row = |ui: &mut egui::Ui| match node.folder {
-            Some(index) => rows.push((index, self.folder_row(ui, index))),
+    fn folder_node(
+        &self,
+        ui: &mut egui::Ui,
+        p: &crate::theme::Palette,
+        node: &FolderNode,
+        parent: &str,
+        depth: usize,
+        rows: &mut Vec<(usize, egui::Response)>,
+    ) {
+        let key = format!("{parent}/{}", node.name);
+        let open = (!node.children.is_empty()).then(|| self.section_open(&key, true));
+        let toggled = match node.folder {
+            Some(index) => {
+                let (response, toggled) = self.folder_row(ui, p, index, depth, open);
+                rows.push((index, response));
+                toggled
+            }
             None => {
-                ui.label(egui::RichText::new(&node.name).weak());
+                // A folder on the way with no photos of its own.
+                let mut row = NavRow::new(Some(icons::FOLDER), &node.name).depth(depth).faint();
+                row.open = open;
+                let (response, toggled) = nav_row(ui, p, row);
+                response.clicked() || toggled
             }
         };
-        if node.children.is_empty() {
-            ui.horizontal(|ui| {
-                ui.add_space(ui.spacing().indent);
-                row(ui);
-            });
-            return;
-        }
-        let id = ui.make_persistent_id(("folder tree", &node.name, node.folder));
-        let key = format!("{parent}/{}", node.name);
-        self.restore_state(ui.ctx(), id, &key);
-        let header = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, true)
-            .show_header(ui, |ui| row(ui));
-        header.body(|ui| {
-            for child in &node.children {
-                self.folder_node(ui, child, &key, rows);
+        if let Some(was_open) = open {
+            if toggled {
+                self.sections.borrow_mut().insert(key.clone(), !was_open);
             }
-        });
-        self.note_section(ui.ctx(), id, &key);
+            if was_open {
+                for child in &node.children {
+                    self.folder_node(ui, p, child, &key, depth + 1, rows);
+                }
+            }
+        }
     }
 
     fn folder_list_options(&mut self, ui: &mut egui::Ui) {
@@ -2569,7 +2917,7 @@ impl PiccoApp {
             return None;
         }
         Some(match self.source.as_ref()? {
-            Source::Folder(_) => self
+            Source::Folder(_) | Source::All => self
                 .folder_order()
                 .into_iter()
                 .map(|fi| {
@@ -2670,20 +3018,24 @@ impl PiccoApp {
 
     fn library(&mut self, ui: &mut egui::Ui) {
         self.hovered = None;
-        let sidebar = egui::Panel::left("folders").resizable(true).default_size(self.sidebar_width).show(ui, |ui| {
-            // A list, not buttons: rows as compact as egui makes them.
-            ui.spacing_mut().button_padding = egui::Style::default().spacing.button_padding;
-            self.folder_list(ui)
-        });
+        let p = crate::theme::palette(ui);
+        let sidebar = egui::Panel::left("folders")
+            .resizable(true)
+            .default_size(self.sidebar_width)
+            .frame(crate::theme::panel_frame(&p).inner_margin(egui::Margin::symmetric(10, 8)))
+            .show(ui, |ui| self.folder_list(ui));
         self.sidebar_width = sidebar.response.rect.width().round();
         if self.show_tray {
-            let tray = egui::Panel::bottom("tray").show(ui, |ui| self.tray_panel(ui)).response;
+            let tray = egui::Panel::bottom("tray")
+                .frame(crate::theme::panel_frame(&p))
+                .show(ui, |ui| self.tray_panel(ui))
+                .response;
             if let Some(drag) = drop_target(ui, &tray) {
                 self.selection = drag.0.iter().copied().collect();
                 self.hold();
             }
         }
-        egui::CentralPanel::default_margins().show(ui, |ui| {
+        let grid = egui::CentralPanel::default_margins().show(ui, |ui| {
             if self.folders.is_empty() {
                 ui.centered_and_justified(|ui| {
                     ui.label(if self.scan.is_some() {
@@ -2749,7 +3101,13 @@ impl PiccoApp {
                 sections.push(GridSection { header, items, missing });
                 sources.push(section.map(|(source, _)| source));
             }
-            let jump = self.ribbon_jump.take().and_then(|s| sources.iter().position(|p| p.as_ref() == Some(&s)));
+            let jump = match self.ribbon_jump.take() {
+                // All Photos starts at the top of the ribbon of folders.
+                Some(Source::All) => Some(0),
+                jump => jump.and_then(|s| sources.iter().position(|p| p.as_ref() == Some(&s))),
+            };
+            // All Photos stays itself while its folders scroll by.
+            let all = self.source == Some(Source::All);
             let home = sources.iter().position(|p| p.is_some() && *p == self.source);
             let reveal = (self.current != self.revealed).then_some(self.current).flatten();
             self.revealed = self.current;
@@ -2767,8 +3125,9 @@ impl PiccoApp {
             };
             let output = grid::show(ui, view, &mut self.thumbs);
             self.hovered = output.hovered;
+            self.grid_nav = output.nav;
             if let Some(folder) = output.add_folder {
-                self.status = tr!("Adding {folder}", folder = folder.display());
+                self.toasts.say(tr!("Adding {folder}", folder = folder.display()));
                 self.watch_folder(ui.ctx(), folder);
             }
             // Scrolling by hand moves the highlight in the list along. A scroll the
@@ -2782,6 +3141,7 @@ impl PiccoApp {
             self.ribbon_settle = self.ribbon_settle.saturating_sub(1);
             if scrolled
                 && !settling
+                && !all
                 && let Some(Some(source)) = output.top_section.and_then(|s| sources.get(s)).cloned()
             {
                 self.source = Some(source);
@@ -2789,7 +3149,7 @@ impl PiccoApp {
             let (action, cells) = (output.action, output.cells);
             // Working on a photo in another folder (album, month, place) makes
             // that one current, so the viewer and arrow keys stay in it.
-            if let Some(Some(source)) = output.action_section.and_then(|s| sources.get(s)).cloned() {
+            if !all && let Some(Some(source)) = output.action_section.and_then(|s| sources.get(s)).cloned() {
                 self.source = Some(source);
             }
             for (at, response) in cells {
@@ -2830,16 +3190,153 @@ impl PiccoApp {
                 None => {}
             }
         });
+        self.selection_bar(ui, grid.response.rect);
         self.library_keys(ui);
+    }
+
+    /// What can be done with the selected photos, floating over the bottom
+    /// of the grid `over`.
+    fn selection_bar(&mut self, ui: &egui::Ui, over: egui::Rect) {
+        self.selection_bar_rect = None;
+        if self.selection.is_empty() || self.folders.is_empty() {
+            return;
+        }
+        let p = crate::theme::palette(ui);
+        let compact = over.width() - 48.0 < self.selection_bar_width;
+        let frame = egui::Frame::new()
+            .fill(p.float)
+            .stroke(egui::Stroke::new(1.0, p.float_line))
+            .corner_radius(crate::theme::FLOAT_RADIUS)
+            .inner_margin(6)
+            .shadow(egui::Shadow { offset: [0, 14], blur: 40, spread: 0, color: egui::Color32::from_black_alpha(110) });
+        let bar = egui::Area::new(egui::Id::unique("selection bar"))
+            .pivot(egui::Align2::CENTER_BOTTOM)
+            .fixed_pos(egui::pos2(over.center().x, over.bottom() - 24.0))
+            .show(ui.ctx(), |ui| {
+                frame.show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.x = 2.0;
+                    let row = egui::Layout::left_to_right(egui::Align::Center);
+                    ui.allocate_ui_with_layout(egui::vec2(0.0, 36.0), row, |ui| self.selection_bar_buttons(ui, compact))
+                        .response
+                })
+            });
+        bar.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Toolbar, true, tr!("Selected photos")));
+        if !compact {
+            self.selection_bar_width = bar.response.rect.width();
+        }
+        self.selection_bar_rect = Some(bar.response.rect);
+    }
+
+    fn selection_bar_buttons(&mut self, ui: &mut egui::Ui, compact: bool) {
+        let p = crate::theme::palette(ui);
+        let count = self.selection.len();
+        let label = tr!("{photos} selected", photos = plural(count, "photo"));
+        ui.add_space(8.0);
+        ui.label(egui::RichText::new(label).font(crate::theme::weight(crate::theme::SEMIBOLD, 13.0)).color(p.text));
+        ui.add_space(8.0);
+        let divider = |ui: &mut egui::Ui| {
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(9.0, 22.0), egui::Sense::hover());
+            ui.painter().vline(rect.center().x, rect.y_range(), egui::Stroke::new(1.0, p.float_line));
+        };
+        divider(ui);
+        // A tool: its icon and words, or the icon alone with the words as
+        // its tooltip when the bar is short of room.
+        let tool = |ui: &mut egui::Ui, icon: egui::Atom<'static>, words: &str| {
+            let button = if compact { egui::Button::new(icon) } else { egui::Button::new((icon, words.to_owned())) };
+            let response = ui.add(button.frame_when_inactive(false).min_size(egui::vec2(36.0, 36.0)));
+            if compact { icons::named(response, words) } else { response }
+        };
+        let star = !self.selection.iter().all(|&at| self.file(at).is_some_and(|f| f.meta.star));
+        let words = if star { tr!("Star") } else { tr!("Unstar") };
+        if tool(ui, icons::atom_in(icons::STAR, p.star), words).on_hover_text("S").clicked() {
+            self.edit_targets(|meta| meta.star = star);
+        }
+        let album = if compact {
+            egui::Button::new(icons::atom(icons::ADD_TO_ALBUM))
+        } else {
+            egui::Button::new((icons::atom(icons::ADD_TO_ALBUM), tr!("Add to Album")))
+        };
+        let album = album.frame_when_inactive(false).min_size(egui::vec2(36.0, 36.0));
+        let (response, _) = egui::containers::menu::MenuButton::from_button(album).ui(ui, |ui| {
+            for (token, name, _) in self.album_list() {
+                if ui.button(&name).clicked() {
+                    self.add_to_album(&token, &name);
+                }
+            }
+            if ui.button(tr!("New Album…")).on_hover_text("Ctrl+N").clicked() {
+                self.new_album = Some(String::new());
+            }
+        });
+        if compact {
+            icons::named(response, tr!("Add to Album"));
+        }
+        if tool(ui, icons::atom(icons::EXPORT), tr!("Export…")).clicked() {
+            self.open_export();
+        }
+        if tool(ui, icons::atom(icons::PLAY), tr!("Slideshow")).clicked() {
+            self.slideshow_of_selection(ui.ctx());
+        }
+        let more =
+            egui::Button::new(icons::atom(icons::MORE)).frame_when_inactive(false).min_size(egui::vec2(36.0, 36.0));
+        let (response, _) = egui::containers::menu::MenuButton::from_button(more).ui(ui, |ui| {
+            if ui.button(tr!("Rotate Clockwise")).on_hover_text("Ctrl+R").clicked() {
+                self.rotate_targets(1);
+            }
+            if ui.button(tr!("Rotate Counterclockwise")).on_hover_text("Ctrl+Shift+R").clicked() {
+                self.rotate_targets(-1);
+            }
+            ui.separator();
+            if ui.button(tr!("Make a Collage…")).clicked() {
+                self.open_collage(ui.ctx());
+            }
+            if ui.button(tr!("Make a Movie…")).clicked() {
+                self.open_movie_dialog();
+            }
+            ui.separator();
+            let label = if matches!(self.source, Some(Source::Album(_))) {
+                tr!("Remove from Album")
+            } else {
+                tr!("Move to Trash…")
+            };
+            if ui.button(label).on_hover_text("Delete").clicked() {
+                self.delete_targets();
+            }
+        });
+        icons::named(response, tr!("More"));
+        divider(ui);
+        let clear = egui::Button::new(icons::atom_in(icons::X, p.text_soft)).frame_when_inactive(false);
+        if icons::named(ui.add(clear.min_size(egui::vec2(36.0, 36.0))), tr!("Clear Selection")).clicked() {
+            self.selection.clear();
+        }
+    }
+
+    /// A slideshow of the selected photos, in the listing's order; of all
+    /// of them when only one is selected.
+    fn slideshow_of_selection(&mut self, ctx: &egui::Context) {
+        let only: Vec<FileRef> = if self.selection.len() > 1 {
+            self.stepping_listing().into_iter().filter(|at| self.selection.contains(at)).collect()
+        } else {
+            Vec::new()
+        };
+        if !only.is_empty() && !self.current.is_some_and(|c| only.contains(&c)) {
+            self.current = only.first().copied();
+        }
+        self.start_slideshow(ctx);
+        self.slideshow_only = only;
     }
 
     fn grid_header(&mut self, ui: &mut egui::Ui) {
         let mut album_note = None;
+        let mut keep = None;
         ui.horizontal(|ui| {
             let searching = !self.search.trim().is_empty();
             match &self.source {
                 _ if searching => {
                     ui.heading(tr!("Search results"));
+                }
+                Some(Source::All) => {
+                    ui.heading(tr!("All Photos"));
+                    ui.label(egui::RichText::new(plural(self.folders.len(), "folder")).weak());
                 }
                 Some(Source::Starred) => {
                     ui.heading(tr!("Starred Photos"));
@@ -2878,28 +3375,19 @@ impl PiccoApp {
                         if let Some(description) = folder.ini.get("Picasa", "description").filter(|d| !d.is_empty()) {
                             ui.label(egui::RichText::new(description).weak());
                         }
+                        if self.visiting.contains(&folder.path)
+                            && ui
+                                .button(tr!("Add to Picco"))
+                                .on_hover_text(tr!("This folder is shown until Picco closes; add it to keep it"))
+                                .clicked()
+                        {
+                            keep = Some(folder.path.clone());
+                        }
                     }
                 }
                 None => {}
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let search = ui.add(
-                    egui::TextEdit::singleline(&mut self.search).hint_text(tr!("Search (Ctrl+F)")).desired_width(220.0),
-                );
-                if self.focus_search {
-                    search.request_focus();
-                    self.focus_search = false;
-                }
-                if search.lost_focus() {
-                    // Enter confirms the search; it should not open a photo too.
-                    ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
-                }
-                if search.changed() {
-                    self.selection.clear();
-                    self.current = None;
-                }
-                ui.toggle_value(&mut self.videos_only, "▶").on_hover_text(tr!("Only videos"));
-                ui.toggle_value(&mut self.starred_only, "★").on_hover_text(tr!("Only starred photos"));
                 let count = self.selection.len();
                 if count > 1 {
                     ui.label(tr!("{n} selected", n = count));
@@ -2910,6 +3398,9 @@ impl PiccoApp {
             ui.label(egui::RichText::new(note).color(ui.visuals().warn_fg_color));
         }
         ui.separator();
+        if let Some(path) = keep {
+            self.keep_visiting(ui.ctx(), path);
+        }
     }
 
     fn library_keys(&mut self, ui: &mut egui::Ui) {
@@ -2971,11 +3462,22 @@ impl PiccoApp {
         if keys.export && !self.targets().is_empty() {
             self.open_export();
         }
-        let width = ui.available_width().max(self.thumb_size);
-        let columns = grid::columns_for(width, self.thumb_size, ui.spacing().item_spacing.x) as isize;
-        // A page is about the rows that fit on screen.
-        let rows = (ui.ctx().content_rect().height() * 0.6 / (self.thumb_size + 16.0)).floor().max(1.0) as isize;
-        self.step(keys.vertical * columns + keys.horizontal + keys.page * rows * columns);
+        // Up and down go to the photo nearest across in the row above or
+        // below, as the grid laid them out; with none current, to the first.
+        let nav = self.grid_nav.unwrap_or_default();
+        let target = match (keys.vertical.signum(), keys.page.signum()) {
+            (-1, _) => nav.up,
+            (1, _) => nav.down,
+            (_, -1) => nav.page_up,
+            (_, 1) => nav.page_down,
+            _ => None,
+        };
+        if let Some(at) = target {
+            self.current = Some(at);
+            self.selection = BTreeSet::from([at]);
+        } else if self.current.is_none() || keys.horizontal != 0 {
+            self.step(keys.horizontal + keys.vertical + keys.page);
+        }
         if keys.edge != 0 {
             let listing = self.listing();
             let end = if keys.edge > 0 { listing.last() } else { listing.first() };
@@ -3025,6 +3527,7 @@ impl PiccoApp {
             let current = current.and_then(file);
             let target_files: Vec<&MediaFile> = targets.iter().filter_map(|&at| file(at)).collect();
             let panel = egui::Panel::right("info")
+                .frame(crate::theme::panel_frame(&crate::theme::palette(ui)))
                 .resizable(true)
                 .default_size(self.info_width)
                 .show(ui, |ui| self.info.show(ui, current, &target_files));
@@ -3052,13 +3555,22 @@ impl PiccoApp {
         };
         let at = self.current.unwrap_or_default();
         let position = listing.iter().position(|&r| r == at).unwrap_or(0);
-        if self.show_filmstrip && !self.viewer.is_full_screen() {
+        if self.show_filmstrip && !self.viewer.is_full_screen() && !self.viewer.is_editing(file) {
             let items: Vec<(FileRef, &MediaFile)> = listing
                 .iter()
                 .filter_map(|&r| Some((r, self.folders.get(r.0).and_then(|f| f.files.get(r.1))?)))
                 .collect();
-            let picked = egui::Panel::top("filmstrip")
-                .show(ui, |ui| filmstrip::show(ui, &items, Some(at), &[], &mut self.thumbs, str::to_owned, None))
+            let counter = viewer::counter((position, listing.len()));
+            let frame = crate::theme::stage_frame(&crate::theme::palette(ui)).inner_margin(egui::Margin {
+                left: 16,
+                right: 16,
+                top: 0,
+                bottom: 12,
+            });
+            let picked = egui::Panel::bottom("filmstrip")
+                .frame(frame)
+                .show_separator_line(false)
+                .show(ui, |ui| filmstrip::under_photo(ui, &items, at, &mut self.thumbs, &counter))
                 .inner;
             if let Some(filmstrip::Pick::Clicked(other) | filmstrip::Pick::DoubleClicked(other)) = picked {
                 self.current = Some(other);
@@ -3067,6 +3579,7 @@ impl PiccoApp {
             }
         }
         self.viewer.still = !self.animations;
+        self.viewer.counter_on_bar = !self.show_filmstrip;
         // Shown, stretched, until the photo is ready.
         self.viewer.placeholder = match file.kind {
             picco_core::media::MediaKind::Photo => match self.thumbs.get(&file.path, file.kind, &file.meta) {
@@ -3084,71 +3597,89 @@ impl PiccoApp {
             .filter_map(|r| self.folders.get(r.0)?.files.get(r.1))
             .collect();
         self.viewer.prepare_ahead(ui.ctx(), file, &neighbours);
+        self.viewer_action(ui.ctx(), action, at, listing.len());
+    }
+
+    /// The bar over the photo in the viewer, where the top bar is elsewhere.
+    fn photo_header(&mut self, ui: &mut egui::Ui) {
+        let Some(at) = self.current else { return };
+        let Some(file) = self.file(at).cloned() else { return };
+        let back = self.source_title(Some(&file));
+        let delete = if matches!(self.source, Some(Source::Album(_))) {
+            tr!("Remove from Album")
+        } else {
+            tr!("Move to Trash…")
+        };
+        let p = crate::theme::palette(ui);
+        let frame = crate::theme::stage_frame(&p).inner_margin(egui::Margin::symmetric(16, 8));
+        let editing = self.viewer.is_editing(&file);
+        let viewer = &mut self.viewer;
+        let info = self.show_info;
+        let action = egui::Panel::top("viewer_header")
+            .frame(frame)
+            .show_separator_line(editing)
+            .show(ui, |ui| {
+                if editing { viewer.edit_header(ui, &file) } else { viewer.header(ui, &file, &back, info, delete) }
+            })
+            .inner;
+        self.viewer_action(ui.ctx(), action, at, 0);
+    }
+
+    /// The name of what is listed: a folder, an album, a month, …; `file`
+    /// stands for its folder where nothing is picked.
+    fn source_title(&self, file: Option<&MediaFile>) -> String {
+        if !self.search.trim().is_empty() {
+            return tr!("Search results").into();
+        }
+        match &self.source {
+            Some(Source::All) => tr!("All Photos").into(),
+            Some(Source::Starred) => tr!("Starred Photos").into(),
+            Some(Source::Tray) => tr!("Photo Tray").into(),
+            Some(Source::Album(token)) => self.album_name(token).unwrap_or_default(),
+            Some(Source::Month(key)) => crate::i18n::month_label(key),
+            Some(Source::Place(key)) => library::places(&self.folders)
+                .into_iter()
+                .find(|p| &p.key == key)
+                .map_or_else(|| key.clone(), |p| p.label()),
+            Some(Source::Duplicates) => tr!("Duplicate Files").into(),
+            Some(Source::Folder(i)) => self.folders.get(*i).map(|f| f.name.clone()).unwrap_or_default(),
+            None => file
+                .and_then(|f| f.path.parent())
+                .and_then(|dir| self.folders.iter().find(|f| f.path == dir))
+                .map(|f| f.name.clone())
+                .unwrap_or_default(),
+        }
+    }
+
+    /// Does what the viewer asked for, about the photo `at` of `count`.
+    fn viewer_action(&mut self, ctx: &egui::Context, action: Option<ViewerAction>, at: FileRef, count: usize) {
         match action {
             Some(ViewerAction::Close) => {
-                self.set_full_screen(ui.ctx(), false);
+                self.set_full_screen(ctx, false);
                 self.view = View::Library;
             }
             Some(ViewerAction::Previous) => self.step(-1),
             Some(ViewerAction::Next) => self.step(1),
-            Some(ViewerAction::First) => self.step(-(listing.len() as isize)),
-            Some(ViewerAction::Last) => self.step(listing.len() as isize),
-            Some(ViewerAction::FullScreen(on)) => self.set_full_screen(ui.ctx(), on),
+            Some(ViewerAction::First) => self.step(-(count as isize)),
+            Some(ViewerAction::Last) => self.step(count as isize),
+            Some(ViewerAction::FullScreen(on)) => self.set_full_screen(ctx, on),
             Some(ViewerAction::ToggleStar) => self.edit_files(&[at], |meta| meta.star = !meta.star),
             Some(ViewerAction::Rotate(turns)) => {
                 self.edit_files(&[at], |meta| meta.rotate = (meta.rotate as i8 + turns).rem_euclid(4) as u8)
             }
             Some(ViewerAction::SetCaption(caption)) => self.edit_files(&[at], |meta| meta.caption = caption.clone()),
             Some(ViewerAction::SetFilters(filters)) => self.edit_files(&[at], |meta| meta.filters = filters.clone()),
-            Some(ViewerAction::Slideshow) => self.start_slideshow(ui.ctx()),
-            Some(ViewerAction::Status(message)) => self.status = message,
+            Some(ViewerAction::Slideshow) => self.start_slideshow(ctx),
+            Some(ViewerAction::Delete) => self.delete_targets(),
+            Some(ViewerAction::Status(message)) => self.toasts.warn(message),
             Some(ViewerAction::FileAdded(path)) => self.add_file(path),
+            Some(ViewerAction::ToggleInfo) => self.show_info = !self.show_info,
+            Some(ViewerAction::Export) => self.open_export(),
+            Some(ViewerAction::OpenInEditor) => self.open_in_editor(),
+            Some(ViewerAction::LocateOnDisk) => self.locate_on_disk(),
+            Some(ViewerAction::Save) => self.save_targets(),
+            Some(ViewerAction::SaveCopy) => self.save_copies(),
             None => {}
-        }
-    }
-
-    fn status_bar(&self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
-            if self.scan.is_some() {
-                ui.spinner();
-                let found = self.scan_found.load(std::sync::atomic::Ordering::Relaxed);
-                ui.label(tr!("{status}  ({n} found so far)", status = self.status, n = found));
-                // The count changes on its own; keep it fresh.
-                ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
-            } else {
-                ui.label(&self.status);
-            }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if video::ffmpeg().is_none() {
-                    ui.label(egui::RichText::new(tr!("ffmpeg not found: videos will stay mysterious")).weak());
-                    ui.separator();
-                }
-                if self.view == View::Library {
-                    ui.label(egui::RichText::new(self.status_details()).weak());
-                }
-            });
-        });
-    }
-
-    /// The photo under the pointer, else the selection: name, date and size.
-    fn status_details(&self) -> String {
-        let describe = |file: &MediaFile| {
-            let date = file.taken.as_deref().map(crate::i18n::date_label);
-            let mut parts = vec![file.name()];
-            parts.extend(date);
-            parts.push(crate::info::human_size(file.size));
-            parts.join("  ·  ")
-        };
-        if let Some(file) = self.hovered.and_then(|at| self.file(at)) {
-            return describe(file);
-        }
-        match self.selection.len() {
-            0 => String::new(),
-            1 => self.selection.first().and_then(|&at| self.file(at)).map(describe).unwrap_or_default(),
-            n => {
-                let bytes: u64 = self.selection.iter().filter_map(|&at| self.file(at)).map(|f| f.size).sum();
-                format!("{}  ·  {}", tr!("{n} selected", n = n), crate::info::human_size(bytes))
-            }
         }
     }
 
@@ -3221,10 +3752,10 @@ impl PiccoApp {
             if submit {
                 match self.folders.get_mut(at.0).map(|f| fileops::rename(f, at.1, &name)) {
                     Some(Ok(())) => {
-                        self.status = tr!("Renamed to {name}", name = name);
+                        self.toasts.say(tr!("Renamed to {name}", name = name));
                         self.albums_dirty = true;
                     }
-                    Some(Err(e)) => self.status = tr!("Could not rename: {e}", e = e),
+                    Some(Err(e)) => self.toasts.warn(tr!("Could not rename: {e}", e = e)),
                     None => {}
                 }
             } else if open && !ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
@@ -3395,7 +3926,7 @@ impl PiccoApp {
         if self.show_options {
             let mut open = true;
             dialog_window(ctx, tr!("Options")).open(&mut open).show_dialog(ctx, |ui| {
-                let was = (self.theme, self.animations, self.language.clone(), self.ask_before_trash);
+                let was = (self.theme, self.accent, self.animations, self.language.clone(), self.ask_before_trash);
                 ui.heading(tr!("Look"));
                 ui.horizontal(|ui| {
                     let before = self.theme;
@@ -3407,6 +3938,12 @@ impl PiccoApp {
                     }
                 });
                 ui.label(egui::RichText::new(tr!("Photos keep their dark backdrop either way.")).weak());
+                ui.horizontal(|ui| {
+                    ui.label(tr!("Accent color"));
+                    if crate::theme::accent_picker(ui, &mut self.accent) {
+                        crate::theme::apply(ctx, self.accent);
+                    }
+                });
                 ui.checkbox(&mut self.animations, tr!("Animations")).on_hover_text(tr!(
                     "A star flies onto a starred photo; the photos glide on after the wheel and spring back at the ends"
                 ));
@@ -3435,13 +3972,13 @@ impl PiccoApp {
                 ui.heading(tr!("Files"));
                 ui.checkbox(&mut self.ask_before_trash, tr!("Ask before moving photos to the trash"));
                 // Settings keep at once; the status says so (in the new language).
-                if (self.theme, self.animations, self.language.clone(), self.ask_before_trash) != was {
+                if (self.theme, self.accent, self.animations, self.language.clone(), self.ask_before_trash) != was {
                     const SAID: [&str; 3] = [
                         tr_mark!("Settings saved and written down. All in order!"),
                         tr_mark!("Noted. Picco won't forget."),
                         tr_mark!("Roger that! Picco remembered."),
                     ];
-                    self.status = crate::i18n::tr(SAID[self.settings_saved % SAID.len()]).into();
+                    self.toasts.say(crate::i18n::tr(SAID[self.settings_saved % SAID.len()]));
                     self.settings_saved += 1;
                 }
                 ui.separator();
@@ -3453,7 +3990,7 @@ impl PiccoApp {
                     && ui.button(tr!("Clear Thumbnail Cache")).clicked()
                 {
                     let _ = std::fs::remove_dir_all(dir);
-                    self.status = tr!("Thumbnail cache cleared; thumbnails will be redrawn as needed.").into();
+                    self.toasts.say(tr!("Thumbnail cache cleared; thumbnails will be redrawn as needed."));
                 }
                 ui.separator();
                 ui.heading(tr!("Video tools"));
@@ -3523,7 +4060,7 @@ impl PiccoApp {
                 egui::Frame::new().inner_margin(egui::Margin::symmetric(6, 10)).show(ui, |ui| {
                     ui.vertical_centered(|ui| {
                         ui.strong(tr!("Version {version}", version = env!("PICCO_VERSION")));
-                        ui.label(tr!("No cloud. No uploads. Your photos stay exactly where you left them."));
+                        ui.label(tr!("A small, local photo organizer in the spirit of Picasa 3"));
                         ui.label(egui::RichText::new(picco_core::geo::CREDITS).weak());
                     });
                 });
@@ -3545,7 +4082,7 @@ pub fn dialog_window<'a>(ctx: &egui::Context, title: &'a str) -> egui::Window<'a
 }
 
 /// Lists are not buttons: their rows stay as compact as egui makes them, while
-/// buttons get the roomier padding of [`roomier`].
+/// buttons get the roomier padding of [`crate::theme::apply`].
 pub fn list_rows(ui: &mut egui::Ui) {
     ui.spacing_mut().button_padding = egui::Style::default().spacing.button_padding;
 }
@@ -3597,15 +4134,6 @@ impl ShowDialog for egui::Window<'_> {
         });
         response
     }
-}
-
-/// egui's buttons are tight for a desktop app; give their labels more room.
-/// Window title bars, on the other hand, are thinner than egui's.
-fn roomier(ctx: &egui::Context) {
-    ctx.all_styles_mut(|style| {
-        style.spacing.button_padding = egui::vec2(16.0, 7.0);
-        style.spacing.window_margin = egui::Margin::symmetric(6, 4);
-    });
 }
 
 struct Keys {
@@ -3709,6 +4237,11 @@ impl PiccoApp {
         self.folders.len()
     }
 
+    /// The current photo's file name.
+    pub fn current_name(&self) -> Option<String> {
+        self.current.and_then(|at| self.file(at)).map(|f| f.name())
+    }
+
     /// Index of the current photo within its folder.
     pub fn selected_file(&self) -> Option<usize> {
         self.current.map(|(_, i)| i)
@@ -3774,6 +4307,14 @@ impl PiccoApp {
         self.viewer.star_puffing()
     }
 
+    pub fn photo_spinning(&self) -> bool {
+        self.viewer.is_spinning()
+    }
+
+    pub fn effect_preview_count(&self) -> usize {
+        self.viewer.effect_preview_count()
+    }
+
     pub fn viewer_loaded(&self) -> bool {
         self.current.and_then(|at| self.file(at)).is_some_and(|file| self.viewer.is_loaded(file))
     }
@@ -3835,10 +4376,6 @@ impl PiccoApp {
         }
     }
 
-    pub fn status_details_text(&self) -> String {
-        self.status_details()
-    }
-
     pub fn settings_for_test(&self, ctx: &egui::Context) -> config::Settings {
         self.settings(ctx)
     }
@@ -3890,6 +4427,11 @@ impl PiccoApp {
 
     pub fn thumbnails_pending(&self) -> usize {
         self.thumbs.pending()
+    }
+
+    /// How long the current video is, as its thumbnail's tile shows.
+    pub fn current_video_length(&self) -> Option<std::time::Duration> {
+        self.current.and_then(|at| self.file(at)).and_then(|f| self.thumbs.duration(&f.path))
     }
 
     /// Edit > Copy All Effects, Select All, Edit > Paste All Effects.
@@ -4006,7 +4548,7 @@ impl PiccoApp {
     }
 
     pub fn status_text(&self) -> &str {
-        &self.status
+        self.toasts.last()
     }
 
     pub fn watched_count(&self) -> usize {
@@ -4112,7 +4654,6 @@ const SHORTCUTS: &[(&str, &[(&str, &str)])] = &[
             ("S", tr_mark!("Star or unstar")),
             ("Ctrl+N", tr_mark!("New album from the selection")),
             ("F2", tr_mark!("Rename")),
-            ("Delete", tr_mark!("Move to the trash")),
             ("Ctrl+Enter", tr_mark!("Locate on disk")),
             ("Ctrl+Shift+O", tr_mark!("Open in another program")),
             ("Ctrl+Shift+S", tr_mark!("Export to a folder")),
@@ -4138,6 +4679,7 @@ const SHORTCUTS: &[(&str, &[(&str, &str)])] = &[
             ("Ctrl+R / Ctrl+Shift+R", tr_mark!("Rotate clockwise / counterclockwise")),
             ("Ctrl+Shift+E / Ctrl+Shift+B", tr_mark!("I'm Feeling Lucky / black and white")),
             ("Ctrl+C", tr_mark!("Copy the files, to paste into a chat or a folder")),
+            ("Delete", tr_mark!("Move to the trash")),
             ("Alt+Enter / Ctrl+K", tr_mark!("Properties and tags / add a tag")),
             ("Ctrl+4", tr_mark!("Slideshow (arrows, Space, -/+ and Esc in it)")),
             ("F1", tr_mark!("This list")),
@@ -4159,41 +4701,25 @@ fn plural(count: usize, noun: &str) -> String {
     }
 }
 
-impl eframe::App for PiccoApp {
-    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        self.poll_scan();
-        self.poll_export();
-        self.poll_duplicates();
-        self.poll_folder_picker(ctx);
-        self.poll_movie();
-        self.thumbs.poll(ctx);
-        self.take_dropped_files(ctx);
-        self.poll_system_theme(ctx);
-        self.save_settings_when_settled(ctx);
-        if std::mem::take(&mut self.albums_dirty) {
-            self.sync_album_files();
-        }
-        if self.view != View::Photo {
-            self.viewer.stop_video();
-        }
-    }
-
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        if let View::Slideshow(back) = self.view {
-            egui::CentralPanel::no_frame().show(ui, |ui| self.slideshow(ui, back));
-            return;
-        }
+impl PiccoApp {
+    /// The library, the viewer or the collage, with what goes around them.
+    fn screen(&mut self, ui: &mut egui::Ui) {
         if self.view == View::Collage {
-            egui::Panel::bottom("status").show(ui, |ui| self.status_bar(ui));
             self.collage(ui);
             return;
         }
         if self.view == View::Photo && self.viewer.is_full_screen() {
             self.photo(ui);
+            // The question before Delete moves a photo to the trash.
+            self.dialogs(&ui.ctx().clone());
             return;
         }
-        egui::Panel::top("menu").show(ui, |ui| self.menu_bar(ui));
-        egui::Panel::bottom("status").show(ui, |ui| self.status_bar(ui));
+        let p = crate::theme::palette(ui);
+        if self.view == View::Photo {
+            self.photo_header(ui);
+        } else {
+            egui::Panel::top("top_bar").frame(crate::theme::top_bar_frame(&p)).show(ui, |ui| self.top_bar(ui));
+        }
         if ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Num4)) {
             self.start_slideshow(ui.ctx());
         }
@@ -4222,5 +4748,42 @@ impl eframe::App for PiccoApp {
         }
         self.dialogs(&ui.ctx().clone());
         self.drag_feedback(ui.ctx());
+    }
+}
+
+impl eframe::App for PiccoApp {
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.poll_scan();
+        self.take_asked(ctx);
+        self.poll_export();
+        self.poll_duplicates();
+        self.poll_folder_picker(ctx);
+        self.poll_movie();
+        self.thumbs.poll(ctx);
+        self.take_dropped_files(ctx);
+        self.poll_system_theme(ctx);
+        self.save_settings_when_settled(ctx);
+        if std::mem::take(&mut self.albums_dirty) {
+            self.sync_album_files();
+        }
+        if self.view != View::Photo {
+            self.viewer.stop_video();
+        }
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        if let View::Slideshow(back) = self.view {
+            egui::CentralPanel::no_frame().show(ui, |ui| self.slideshow(ui, back));
+            return;
+        }
+        self.selection_bar_rect = None;
+        self.screen(ui);
+        // The scan's spinner, with how many files it found so far.
+        let busy = self.scan.is_some().then(|| {
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
+            let found = self.scan_found.load(std::sync::atomic::Ordering::Relaxed);
+            tr!("{status}  ({n} found so far)", status = self.scan_note, n = found)
+        });
+        self.toasts.show(ui.ctx(), ui.ctx().content_rect(), self.selection_bar_rect, busy.as_deref());
     }
 }
