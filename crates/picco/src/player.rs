@@ -350,6 +350,8 @@ pub struct Player {
     playback: Option<Playback>,
     /// Where the picture is shown, as of the last frame.
     area: Option<egui::Rect>,
+    /// Room kept free under the picture, for the viewer's floating bar.
+    pub bottom_room: f32,
     muted: bool,
     /// The play and pause sign over the picture.
     sign: PlaySign,
@@ -440,9 +442,10 @@ impl Player {
         playback.advance(ui.ctx(), now);
         let playing = playback.is_playing();
         egui::CentralPanel::no_frame().show(ui, |ui| {
-            let area = ui.max_rect();
+            let stage = ui.max_rect();
+            ui.painter().rect_filled(stage, 0.0, egui::Color32::BLACK);
+            let area = stage.with_max_y(stage.max.y - self.bottom_room);
             self.area = Some(area);
-            ui.painter().rect_filled(area, 0.0, egui::Color32::BLACK);
             if let Some(texture) = playback.texture() {
                 let rect = paint_turned(ui.painter(), area, texture, file.meta.rotate, egui::Color32::WHITE);
                 let response = ui.interact(rect, ui.scope_id().with("video"), egui::Sense::click());

@@ -147,8 +147,9 @@ enum ZoomMode {
     Custom,
 }
 
-/// Room Fit, 1:1 and the zoom slider with its value take in the bar.
-const ZOOM_CONTROLS_WIDTH: f32 = 280.0;
+/// Room under the photo for the floating bar, and how far up it floats.
+const BAR_ROOM: f32 = 80.0;
+const BAR_LIFT: f32 = 20.0;
 
 #[derive(Default)]
 pub struct Viewer {
@@ -219,6 +220,11 @@ pub struct Viewer {
     star_puff: Option<star::Puff>,
     /// The space the photo or video is shown in.
     photo_area: Option<egui::Rect>,
+    /// The whole stage, the floating bar's too, last frame.
+    stage: Option<egui::Rect>,
+    /// How wide the floating bar is with its words; narrower than that,
+    /// some go.
+    bar_width: f32,
     /// Starring shows no flying star (Options > Animations off).
     pub still: bool,
     /// The photo's thumbnail, with its edits, shown until the photo is ready.
@@ -309,22 +315,28 @@ impl Viewer {
         }
         let mut action = None;
 
-        if !self.full_screen {
+        if self.full_screen {
+            self.show_original = false;
+        } else {
             let p = crate::theme::palette(ui);
-            egui::Panel::bottom("viewer_tools").frame(crate::theme::stage_frame(&p)).show_separator_line(false).show(
-                ui,
-                |ui| {
-                    if let Some(a) = self.toolbar(ui, file, position) {
-                        action = Some(a);
-                    }
-                },
-            );
+            let frame =
+                crate::theme::stage_frame(&p).inner_margin(egui::Margin { left: 16, right: 16, top: 2, bottom: 12 });
+            egui::Panel::bottom("viewer_caption").frame(frame).show_separator_line(false).show(ui, |ui| {
+                if let Some(a) = self.caption_field(ui, file) {
+                    action = Some(a);
+                }
+            });
+            if let Some(a) = self.floating_bar(ui, file, position) {
+                action = Some(a);
+            }
         }
         if file.kind == MediaKind::Video {
             // Videos get the player instead of the photo editor.
             self.player.still = self.still;
+            self.player.bottom_room = if self.full_screen { 0.0 } else { BAR_ROOM };
             let mut player_action = self.player.show(ui, file).map(from_player);
             self.photo_area = self.player.area();
+            self.stage = self.photo_area.map(|a| a.with_max_y(a.max.y + self.player.bottom_room));
             if let Some(area) = self.photo_area {
                 self.paint_star_badge(ui, area, file.meta.star);
                 if !self.full_screen {
@@ -436,80 +448,147 @@ impl Viewer {
         })
     }
 
-    fn toolbar(&mut self, ui: &mut egui::Ui, file: &MediaFile, position: (usize, usize)) -> Option<ViewerAction> {
+    /// The bar floating over the bottom of the stage: star, rotations, Edit,
+    /// slideshow, where in the listing, Original and the zoom. Where the
+    /// stage was last frame, so Original holds before the photo is drawn.
+    fn floating_bar(&mut self, ui: &mut egui::Ui, file: &MediaFile, position: (usize, usize)) -> Option<ViewerAction> {
+        let Some(stage) = self.stage else {
+            self.show_original = false;
+            return None;
+        };
+        let p = crate::theme::palette(ui);
+        let compact = stage.width() - 40.0 < self.bar_width;
+        let shade = if ui.visuals().dark_mode { 120 } else { 36 };
+        let frame = egui::Frame::new()
+            .fill(p.float)
+            .stroke(egui::Stroke::new(1.0, p.float_line))
+            .corner_radius(crate::theme::FLOAT_RADIUS)
+            .inner_margin(6)
+            .shadow(egui::Shadow {
+                offset: [0, 14],
+                blur: 40,
+                spread: 0,
+                color: egui::Color32::from_black_alpha(shade),
+            });
         let mut action = None;
-        // Wraps onto a second row where the window is too narrow for it all,
-        // rather than running under the Properties panel.
-        ui.horizontal_wrapped(|ui| {
-            // Greyed out for videos rather than hidden, so the bar does not jump.
-            let photo = file.kind != MediaKind::Video;
-            if ui
-                .add_enabled(photo, egui::Button::selectable(photo && self.show_edit_panel, tr!("Edit")))
-                .on_hover_text(tr!("Show the edit panel"))
-                .on_disabled_hover_text(tr!("Videos are not edited in Picco"))
+        let bar = egui::Area::new(egui::Id::unique("viewer bar"))
+            .pivot(egui::Align2::CENTER_BOTTOM)
+            .fixed_pos(egui::pos2(stage.center().x, stage.bottom() - BAR_LIFT))
+            .show(ui.ctx(), |ui| {
+                frame.show(ui, |ui| {
+                    let row = egui::Layout::left_to_right(egui::Align::Center);
+                    ui.allocate_ui_with_layout(egui::vec2(0.0, 38.0), row, |ui| {
+                        action = self.bar_buttons(ui, file, position, compact);
+                    })
+                    .response
+                })
+            });
+        if !compact {
+            self.bar_width = bar.response.rect.width();
+        }
+        action
+    }
+
+    fn bar_buttons(
+        &mut self,
+        ui: &mut egui::Ui,
+        file: &MediaFile,
+        position: (usize, usize),
+        compact: bool,
+    ) -> Option<ViewerAction> {
+        let p = crate::theme::palette(ui);
+        let mut action = None;
+        ui.spacing_mut().item_spacing.x = 2.0;
+        let square = egui::vec2(38.0, 38.0);
+        let icon_button = |ui: &mut egui::Ui, icon: egui::Atom<'static>, name: &str| {
+            icons::named(ui.add(egui::Button::new(icon).frame_when_inactive(false).min_size(square)), name)
+        };
+        let divider = |ui: &mut egui::Ui| {
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(13.0, 22.0), egui::Sense::hover());
+            ui.painter().vline(rect.center().x, rect.y_range(), egui::Stroke::new(1.0, p.float_line));
+        };
+        let (icon, name) = if file.meta.star {
+            (icons::atom_in(icons::STAR, p.star), tr!("Starred"))
+        } else {
+            (icons::atom(icons::STAR), tr!("Star"))
+        };
+        let star = icon_button(ui, icon, name);
+        self.star_button = Some(star.rect);
+        if star.on_hover_text("S").clicked() {
+            action = Some(ViewerAction::ToggleStar);
+        }
+        if icon_button(ui, icons::atom(icons::ROTATE_LEFT), tr!("Rotate counterclockwise (Ctrl+Shift+R)")).clicked() {
+            action = Some(ViewerAction::Rotate(-1));
+        }
+        if icon_button(ui, icons::atom(icons::ROTATE_RIGHT), tr!("Rotate clockwise (Ctrl+R)")).clicked() {
+            action = Some(ViewerAction::Rotate(1));
+        }
+        divider(ui);
+        // Greyed out for videos rather than hidden, so the bar does not jump.
+        let photo = file.kind != MediaKind::Video;
+        let ink = p.on_accent;
+        let edit = if compact {
+            egui::Button::new(icons::atom_in(icons::EDIT, ink))
+        } else {
+            let words = egui::RichText::new(tr!("Edit")).font(crate::theme::weight(crate::theme::SEMIBOLD, 13.0));
+            egui::Button::new((icons::atom_in(icons::EDIT, ink), words.color(ink)))
+        };
+        let edit = ui
+            .add_enabled(photo, edit.fill(p.accent).min_size(square))
+            .on_hover_text(tr!("Show the edit panel"))
+            .on_disabled_hover_text(tr!("Videos are not edited in Picco"));
+        let edit = if compact { icons::named(edit, tr!("Edit")) } else { edit };
+        if edit.clicked() {
+            self.show_edit_panel = !self.show_edit_panel;
+        }
+        let slideshow = if compact {
+            egui::Button::new(icons::atom(icons::PLAY))
+        } else {
+            egui::Button::new((icons::atom(icons::PLAY), tr!("Slideshow")))
+        };
+        let slideshow = ui.add(slideshow.frame_when_inactive(false).min_size(square)).on_hover_text("Ctrl+4");
+        let slideshow = if compact { icons::named(slideshow, tr!("Slideshow")) } else { slideshow };
+        if slideshow.clicked() {
+            action = Some(ViewerAction::Slideshow);
+        }
+        divider(ui);
+        if !compact {
+            ui.label(egui::RichText::new(format!("{} / {}", position.0 + 1, position.1)).color(p.text_soft));
+            ui.add_space(6.0);
+        }
+        if file.kind != MediaKind::Video && self.tool.is_none() {
+            let ready = self.texture.is_some();
+            let edited = ready && !file.meta.filters.0.is_empty();
+            let button = ui
+                .add_enabled(edited, egui::Button::new(tr!("Original")).frame_when_inactive(false))
+                .on_hover_text(tr!("Hold to see the photo without its edits (or hold \\)"))
+                .on_disabled_hover_text(tr!("No edits to compare with"));
+            let key_held = !ui.ctx().egui_wants_keyboard_input() && ui.input(|i| i.key_down(egui::Key::Backslash));
+            self.show_original = edited && (button.is_pointer_button_down_on() || key_held);
+            self.zoom_controls(ui, ready);
+        } else {
+            self.show_original = false;
+        }
+        if file.kind == MediaKind::Video
+            && ui
+                .add(egui::Button::new(tr!("Save Frame as Photo")).frame_when_inactive(false))
+                .on_hover_text(tr!("Save the frame on screen next to the video"))
                 .clicked()
-            {
-                self.show_edit_panel = !self.show_edit_panel;
-            }
-            if ui.add(egui::Button::new((icons::atom(icons::PLAY), tr!("Slideshow")))).on_hover_text("Ctrl+4").clicked()
-            {
-                action = Some(ViewerAction::Slideshow);
-            }
-            ui.separator();
-            ui.label(format!("{} / {}", position.0 + 1, position.1));
-            ui.separator();
-            let star = if file.meta.star {
-                (icons::atom_in(icons::STAR, crate::theme::palette(ui).star), tr!("Starred"))
-            } else {
-                (icons::atom(icons::STAR), tr!("Star"))
-            };
-            let button = ui.add(egui::Button::new(star)).on_hover_text("S");
-            self.star_button = Some(button.rect);
-            if button.clicked() {
-                action = Some(ViewerAction::ToggleStar);
-            }
-            if icons::button(ui, icons::ROTATE_LEFT, tr!("Rotate counterclockwise (Ctrl+Shift+R)")).clicked() {
-                action = Some(ViewerAction::Rotate(-1));
-            }
-            if icons::button(ui, icons::ROTATE_RIGHT, tr!("Rotate clockwise (Ctrl+R)")).clicked() {
-                action = Some(ViewerAction::Rotate(1));
-            }
-            // Shown before the photo is ready too, so the bar keeps its rows.
-            if file.kind != MediaKind::Video && self.tool.is_none() {
-                let ready = self.texture.is_some();
-                let edited = ready && !file.meta.filters.0.is_empty();
-                let button = ui
-                    .add_enabled(edited, egui::Button::new(tr!("Original")))
-                    .on_hover_text(tr!("Hold to see the photo without its edits (or hold \\)"))
-                    .on_disabled_hover_text(tr!("No edits to compare with"));
-                let key_held = !ui.ctx().egui_wants_keyboard_input() && ui.input(|i| i.key_down(egui::Key::Backslash));
-                self.show_original = edited && (button.is_pointer_button_down_on() || key_held);
-                ui.separator();
-                // Fit, 1:1 and the slider stay together on one row.
-                if ui.available_size_before_wrap().x < ZOOM_CONTROLS_WIDTH {
-                    ui.end_row();
-                }
-                self.zoom_controls(ui, ready);
-            } else {
-                self.show_original = false;
-            }
-            if file.kind == MediaKind::Video
-                && ui
-                    .button(tr!("Save Frame as Photo"))
-                    .on_hover_text(tr!("Save the frame on screen next to the video"))
-                    .clicked()
-            {
-                action = self.player.save_frame(file.meta.rotate).map(from_player);
-            }
-            ui.separator();
-            // The caption takes the rest of the row, else a row of its own.
-            if ui.available_size_before_wrap().x < 200.0 {
-                ui.end_row();
-            }
+        {
+            action = self.player.save_frame(file.meta.rotate).map(from_player);
+        }
+        action
+    }
+
+    /// The caption under the photo, saved on Enter or when it loses focus.
+    fn caption_field(&mut self, ui: &mut egui::Ui, file: &MediaFile) -> Option<ViewerAction> {
+        let mut action = None;
+        ui.vertical_centered(|ui| {
             let edit = ui.add(
                 egui::TextEdit::singleline(&mut self.caption)
                     .hint_text(tr!("Add a caption. Future you will thank you."))
-                    .desired_width(ui.available_size_before_wrap().x),
+                    .align(egui::Align2::CENTER_CENTER)
+                    .desired_width(ui.available_width().min(560.0)),
             );
             let committed = edit.lost_focus() || (edit.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
             let caption = Some(self.caption.trim().to_owned()).filter(|c| !c.is_empty());
@@ -648,8 +727,7 @@ impl Viewer {
     }
 
     /// Fit, 1:1 and the zoom in percent as one switch of three, then the
-    /// zoom slider; greyed out until the photo is `ready`. About
-    /// [`ZOOM_CONTROLS_WIDTH`] wide.
+    /// zoom slider; greyed out until the photo is `ready`.
     fn zoom_controls(&mut self, ui: &mut egui::Ui, ready: bool) {
         let fit = self.fit_zoom.max(0.01);
         let current = self.zoom.unwrap_or(fit);
@@ -955,7 +1033,10 @@ impl Viewer {
     /// or pinch (zoom) and dragging (look around a zoomed photo). Tools get
     /// the mouse to themselves and always see the whole photo.
     fn picture(&mut self, ui: &mut egui::Ui, meta: &PhotoMeta, position: (usize, usize)) -> Option<ViewerAction> {
-        let area = ui.max_rect();
+        let stage = ui.max_rect();
+        self.stage = Some(stage);
+        // Above the floating bar; a zoomed photo goes on under it.
+        let area = if self.full_screen { stage } else { stage.with_max_y(stage.max.y - BAR_ROOM) };
         // Beside the round Previous and Next buttons, a fitted photo keeps clear of them.
         let sides = !self.full_screen && self.tool.is_none();
         let room = if sides { area.shrink2(egui::vec2(SIDE_ROOM, 0.0)) } else { area };
@@ -963,7 +1044,7 @@ impl Viewer {
         let background = ui.interact(area, ui.scope_id().with("backdrop"), egui::Sense::click());
         let mut double_clicked = false;
         let mut action = None;
-        ui.painter().rect_filled(area, 0.0, crate::theme::palette(ui).stage);
+        ui.painter().rect_filled(stage, 0.0, crate::theme::palette(ui).stage);
         // Handles are cheap to clone and keep `self` free for the zoom state.
         if let Some((key, texture)) = self.texture.clone() {
             let size = self.shown_size(&key, &texture);
@@ -1122,10 +1203,10 @@ impl Viewer {
             let rect =
                 egui::Rect::from_center_size(egui::pos2(x, stage.center().y), egui::Vec2::splat(2.0 * SIDE_RADIUS));
             let response = ui.interact(rect, ui.scope_id().with(("side", icon)), egui::Sense::click());
-            // The stage is dark in either theme.
-            let fill = egui::Color32::from_white_alpha(if response.hovered() { 36 } else { 15 });
+            let p = crate::theme::palette(ui);
+            let fill = p.text.gamma_multiply(if response.hovered() { 0.14 } else { 0.06 });
             ui.painter().circle_filled(rect.center(), SIDE_RADIUS, fill);
-            icons::paint(ui.painter(), rect.center(), icon, 20.0, egui::Color32::from_gray(232));
+            icons::paint(ui.painter(), rect.center(), icon, 20.0, p.text);
             if icons::named(response, name).clicked() {
                 action = Some(act);
             }

@@ -305,9 +305,11 @@ At the top is a bar: **←** with the name of the folder (or album) goes back to
 it (**Esc** too); in the middle are the file's name, date taken, size in pixels
 and weight; on the right are **Properties** (**Alt+Enter**), full screen and
 **⋯** — export, open in an editor, show on disk, to the trash. The round **‹**
-and **›** at the sides of the photo go to the previous and the next one. At the
-bottom is a bar: **Edit**, slideshow, star, rotate and the caption field (saved
-on Enter).
+and **›** at the sides of the photo go to the previous and the next one. Over
+the bottom of the photo floats a bar: star, rotate, **Edit**, slideshow, where
+in the folder you are, **Original** and the zoom (**Fit**, **1:1** and the
+percent); in a narrow window only icons stay. Under it is the caption field
+(saved on Enter).
 
 The **Edit** button opens the editing panel:
 

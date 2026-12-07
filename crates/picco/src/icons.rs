@@ -105,8 +105,3 @@ pub fn named(response: egui::Response, name: &str) -> egui::Response {
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, name));
     response.on_hover_text(name)
 }
-
-/// A button showing only an icon, named `name` (see [`named`]).
-pub fn button(ui: &mut egui::Ui, ch: char, name: &str) -> egui::Response {
-    named(ui.add(egui::Button::new(atom(ch))), name)
-}
