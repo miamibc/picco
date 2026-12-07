@@ -1032,8 +1032,10 @@ impl Viewer {
                         .fill(if on { p.picked } else { egui::Color32::TRANSPARENT })
                         .stroke(egui::Stroke::NONE)
                         .corner_radius(6)
-                        .min_size(egui::vec2(width, 30.0));
-                    let response = ui.add(button);
+                        .truncate();
+                    // A third each, however long the word: a wider tab
+                    // would push the panel past its edge.
+                    let response = ui.add_sized([width, 30.0], button);
                     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, on, label));
                     if response.clicked() {
                         self.edit_tab = tab;

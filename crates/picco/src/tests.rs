@@ -3518,3 +3518,32 @@ fn website_shots() {
     wait_until(&mut harness, "the collage preview", |app| app.collage_ready());
     shot(&mut harness, "picco-5");
 }
+
+#[test]
+fn edit_panel_keeps_its_width_in_russian_beside_properties() {
+    // First, so the other UI tests wait until English is back.
+    let fixture = Fixture::new("edit-russian");
+    struct English;
+    impl Drop for English {
+        fn drop(&mut self) {
+            crate::i18n::set_language(Some("en"));
+        }
+    }
+    let _english = English;
+    crate::i18n::set_language(Some("ru_RU.UTF-8"));
+    let mut harness = harness(&fixture.dir);
+    wait_until(&mut harness, "the folder scan", |app| app.folder_count() == 1);
+    harness.state_mut().open_file_named("b.png");
+    wait_until(&mut harness, "the photo to load", |app| app.viewer_loaded());
+    harness.step();
+    harness.key_press_modifiers(Modifiers::ALT, Key::Enter);
+    harness.run_steps(3);
+    harness.get_by_label("Правка").click();
+    harness.run_steps(3);
+    // Long words keep to their tab: the panel stays clear of Properties
+    // and is not pushed under the photo.
+    let tabs = ["Основное", "Настройка", "Эффекты"].map(|tab| harness.get_by_label(tab).rect());
+    assert!(tabs[2].max.x <= harness.get_by_label("Свойства").rect().min.x, "{tabs:?}");
+    assert!((tabs[0].width() - tabs[1].width()).abs() < 1.0, "{tabs:?}");
+    screenshot(&mut harness, "edit-russian");
+}
