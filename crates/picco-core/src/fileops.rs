@@ -235,11 +235,10 @@ fn timestamp_at(secs: u64) -> String {
 
 /// Opens a file with the program the desktop associates with it.
 pub fn open_external(path: &Path) -> io::Result<()> {
-    let mut command = if cfg!(windows) {
-        let mut c = crate::video::hidden("cmd");
-        c.args(["/C", "start", ""]).arg(path);
-        c
-    } else if cfg!(target_os = "macos") {
+    #[cfg(windows)]
+    return shell_open(path);
+    #[cfg(not(windows))]
+    let mut command = if cfg!(target_os = "macos") {
         let mut c = Command::new("open");
         c.arg(path);
         c
@@ -248,7 +247,36 @@ pub fn open_external(path: &Path) -> io::Result<()> {
         c.arg(path);
         c
     };
+    #[cfg(not(windows))]
     command.spawn().map(|_| ())
+}
+
+/// Asks Windows itself to open the file. Not through `cmd /C start`: cmd
+/// reads `&`, `|` and the like in a file name as commands of its own.
+#[cfg(windows)]
+fn shell_open(path: &Path) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    let wide = |s: &std::ffi::OsStr| s.encode_wide().chain([0]).collect::<Vec<u16>>();
+    let file = wide(std::path::absolute(path)?.as_os_str());
+    let verb = wide("open".as_ref());
+    // SAFETY: both strings end with a nul and outlive the call.
+    let result = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            verb.as_ptr(),
+            file.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    // Anything above 32 is success; below, an error code.
+    match result as isize {
+        code if code > 32 => Ok(()),
+        code => Err(io::Error::other(format!("Windows could not open it (error {code})"))),
+    }
 }
 
 /// Makes the picture the desktop wallpaper (GNOME and other desktops that use
