@@ -531,17 +531,34 @@ impl Viewer {
         let p = crate::theme::palette(ui);
         let mut action = None;
         ui.spacing_mut().item_spacing.x = 2.0;
+        let divider = |ui: &mut egui::Ui| {
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(13.0, 22.0), egui::Sense::hover());
+            ui.painter().vline(rect.center().x, rect.y_range(), egui::Stroke::new(1.0, p.float_line));
+        };
         if self.is_editing(file) {
-            self.original_and_zoom(ui, file);
+            // Held down, the photo without its edits; then the zoom.
+            let held = std::mem::take(&mut self.show_original);
+            if self.tool.is_none() {
+                let edited = self.texture.is_some() && !file.meta.filters.0.is_empty();
+                let label = if held { tr!("Original") } else { tr!("Hold for Original") };
+                let button = egui::Button::new((icons::atom(icons::COMPARE), label)).frame_when_inactive(false);
+                let button = ui
+                    .add_enabled(edited, button.min_size(egui::vec2(0.0, 36.0)))
+                    .on_hover_text(tr!("Hold to see the photo without its edits (or hold \\)"))
+                    .on_disabled_hover_text(tr!("No edits to compare with"));
+                let key_held = !ui.ctx().egui_wants_keyboard_input() && ui.input(|i| i.key_down(egui::Key::Backslash));
+                self.show_original = edited && (button.is_pointer_button_down_on() || key_held);
+                divider(ui);
+            }
+            let percent = self.zoom.unwrap_or(self.fit_zoom) * 100.0;
+            ui.add_space(4.0);
+            ui.label(egui::RichText::new(format!("{percent:.0}%")).color(p.text_soft));
+            ui.add_space(6.0);
             return None;
         }
         let square = egui::vec2(38.0, 38.0);
         let icon_button = |ui: &mut egui::Ui, icon: egui::Atom<'static>, name: &str| {
             icons::named(ui.add(egui::Button::new(icon).frame_when_inactive(false).min_size(square)), name)
-        };
-        let divider = |ui: &mut egui::Ui| {
-            let (rect, _) = ui.allocate_exact_size(egui::vec2(13.0, 22.0), egui::Sense::hover());
-            ui.painter().vline(rect.center().x, rect.y_range(), egui::Stroke::new(1.0, p.float_line));
         };
         let (icon, name) = if file.meta.star {
             (icons::atom_in(icons::STAR, p.star), tr!("Starred"))

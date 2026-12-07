@@ -315,7 +315,9 @@ percent); in a narrow window only icons stay. Under it is the caption field
 
 The **Edit** button opens editing, a screen of its own: at the top are **←
 Back to Viewer** (**Esc** too), the file's name with how many edits it has,
-**Undo** and **Redo**; on the right is the editing panel with three tabs:
+**Undo** and **Redo**; over the photo floats **Hold for Original** (the photo
+without its edits while held down, as does **\\**) with the zoom in percent; on
+the right is the editing panel with three tabs:
 
 - **Basic**, tiles two in a row: Crop (a frame you draw, move and pull by its edges and
   corners; the proportions of Picasa 3 — print sizes, 4:3, 16:10, 16:9, 5:3, as
