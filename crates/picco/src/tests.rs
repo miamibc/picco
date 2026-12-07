@@ -607,13 +607,15 @@ fn hold_original_to_compare() {
 
     // While editing, the bar holds only the comparison and the zoom.
     harness.get_by_label("Edit").click();
-    harness.run_steps(2);
-    let button = harness.get_by_label("Hold for Original").rect().center();
+    harness.run_steps(4);
+    let idle = harness.get_by_label("Hold for Original").rect();
+    let button = idle.center();
     harness.drag_at(button);
     harness.step();
     harness.step();
     assert_eq!(harness.state().showing_original(), (true, true), "held down while editing");
-    harness.get_by_label("Original");
+    let held = harness.get_by_label("Original").rect();
+    assert_eq!(held, idle, "the button keeps its size and place when pressed");
     harness.get_by_label("100%");
     screenshot(&mut harness, "original-editing");
     harness.drop_at(button);

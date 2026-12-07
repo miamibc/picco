@@ -570,9 +570,20 @@ impl Viewer {
             if self.tool.is_none() {
                 let edited = self.texture.is_some() && !file.meta.filters.0.is_empty();
                 let label = if held { tr!("Original") } else { tr!("Hold for Original") };
+                // As wide as the longer of its two words, so it keeps its
+                // size when pressed and the bar does not jump.
+                let font = egui::TextStyle::Button.resolve(ui.style());
+                let words = |text: &str| {
+                    ui.painter().layout_no_wrap(text.to_owned(), font.clone(), egui::Color32::WHITE).size().x
+                };
+                let spacing = ui.spacing();
+                let width = icons::SIZE
+                    + spacing.icon_spacing
+                    + 2.0 * spacing.button_padding.x
+                    + words(tr!("Original")).max(words(tr!("Hold for Original")));
                 let button = egui::Button::new((icons::atom(icons::COMPARE), label)).frame_when_inactive(false);
                 let button = ui
-                    .add_enabled(edited, button.min_size(egui::vec2(0.0, 36.0)))
+                    .add_enabled(edited, button.min_size(egui::vec2(width.ceil(), 36.0)))
                     .on_hover_text(tr!("Hold to see the photo without its edits (or hold \\)"))
                     .on_disabled_hover_text(tr!("No edits to compare with"));
                 let key_held = !ui.ctx().egui_wants_keyboard_input() && ui.input(|i| i.key_down(egui::Key::Backslash));
