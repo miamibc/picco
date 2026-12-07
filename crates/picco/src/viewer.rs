@@ -984,6 +984,24 @@ impl Viewer {
     }
 
     fn edit_panel(&mut self, ui: &mut egui::Ui, file: &MediaFile) -> Option<ViewerAction> {
+        // The heading, and a cross that closes the panel as Back to Viewer does.
+        let mut close = false;
+        ui.horizontal(|ui| {
+            ui.heading(tr!("Edit"));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let button = ui
+                    .add(egui::Button::new(icons::atom(icons::X)).frame_when_inactive(false))
+                    .on_hover_cursor(egui::CursorIcon::PointingHand);
+                button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Close Editing"));
+                close = button.on_hover_text(tr!("Back to Viewer (Esc)")).clicked();
+            });
+        });
+        ui.add_space(6.0);
+        if close {
+            self.editing = false;
+            self.draft = None;
+            return self.finish_tool(ToolAction::Cancel, file);
+        }
         let image_px = self.texture.as_ref().map_or(egui::vec2(1.0, 1.0), |(key, t)| self.shown_size(key, t));
         let tool_action = match &mut self.tool {
             Some((_, Tool::Crop(crop))) => {

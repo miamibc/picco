@@ -744,6 +744,15 @@ fn editing_is_a_screen_of_its_own() {
     assert!(harness.state().is_viewing(), "Esc leaves editing, not the photo");
     harness.get_by_label("a.png");
     harness.get_by_label("Back to Library");
+
+    // So does the cross on the panel.
+    harness.run_steps(2);
+    harness.get_by_label("Edit").click();
+    harness.run_steps(2);
+    harness.get_by_label("Close Editing").click();
+    harness.run_steps(2);
+    assert!(harness.query_by_label("Back to Viewer").is_none(), "the panel is closed");
+    harness.get_by_label("a.png");
 }
 
 #[test]
@@ -2299,6 +2308,10 @@ fn graduated_tint_ends_are_dragged_on_the_photo() {
     harness.drop_at(at(0.2, 0.875));
     harness.step();
     screenshot(&mut harness, "graduated-tint");
+    // Its controls keep to the panel (340 wide at the right of 1000).
+    for control in ["Close Editing", "Apply", "From left"] {
+        assert!(harness.get_by_label(control).rect().min.x >= 660.0, "{control} off the panel");
+    }
     harness.key_press(Key::Enter);
     harness.step();
 
