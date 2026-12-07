@@ -233,24 +233,54 @@ pub fn paint_turned(
     turns: u8,
     tint: egui::Color32,
 ) -> egui::Rect {
-    let mut size = texture.size_vec2();
-    if turns % 2 == 1 {
-        size = egui::vec2(size.y, size.x);
-    }
+    let size = turned_size(texture, turns);
     let scale = (area.width() / size.x).min(area.height() / size.y);
     let rect = egui::Rect::from_center_size(area.center(), size * scale);
+    paint_spun(painter, rect.center(), rect.size(), texture.id(), turns, 0.0, tint);
+    rect
+}
+
+/// The size of `texture` on screen after `turns` quarter turns.
+fn turned_size(texture: &egui::TextureHandle, turns: u8) -> egui::Vec2 {
+    let size = texture.size_vec2();
+    if turns % 2 == 1 { egui::vec2(size.y, size.x) } else { size }
+}
+
+/// Paints `texture` turned by `turns` quarter turns, `size` big as turned,
+/// around `center`, and then spun by `angle` (radians, clockwise).
+pub fn paint_spun(
+    painter: &egui::Painter,
+    center: egui::Pos2,
+    size: egui::Vec2,
+    texture: egui::TextureId,
+    turns: u8,
+    angle: f32,
+    tint: egui::Color32,
+) {
+    let spin = egui::emath::Rot2::from_angle(angle);
+    let half = size / 2.0;
     // Texture corners in screen order (top left, top right, bottom right,
     // bottom left), each turn moving them on by one.
     let uv = [egui::pos2(0.0, 0.0), egui::pos2(1.0, 0.0), egui::pos2(1.0, 1.0), egui::pos2(0.0, 1.0)];
-    let corners = [rect.left_top(), rect.right_top(), rect.right_bottom(), rect.left_bottom()];
-    let mut mesh = egui::Mesh::with_texture(texture.id());
+    let corners = [egui::vec2(-half.x, -half.y), egui::vec2(half.x, -half.y), half, egui::vec2(-half.x, half.y)];
+    let mut mesh = egui::Mesh::with_texture(texture);
     for (i, corner) in corners.into_iter().enumerate() {
-        mesh.vertices.push(egui::epaint::Vertex { pos: corner, uv: uv[(i + 4 - turns as usize % 4) % 4], color: tint });
+        let pos = center + spin * corner;
+        mesh.vertices.push(egui::epaint::Vertex { pos, uv: uv[(i + 4 - turns as usize % 4) % 4], color: tint });
     }
     mesh.add_triangle(0, 1, 2);
     mesh.add_triangle(0, 2, 3);
     painter.add(egui::Shape::mesh(mesh));
-    rect
+}
+
+/// Seconds a quarter turn of the picture takes on screen.
+pub const SPIN: f64 = 0.2;
+
+/// How far a turn that began at `started` has got at `now`, from 0 to 1,
+/// quick at first and easing out.
+pub fn spun(started: f64, now: f64) -> f32 {
+    let t = ((now - started) / SPIN).clamp(0.0, 1.0) as f32;
+    1.0 - (1.0 - t).powi(3)
 }
 
 /// Seconds the play sign takes to turn into the pause sign, or back.
@@ -352,6 +382,9 @@ pub struct Player {
     area: Option<egui::Rect>,
     /// Room kept free under the picture, for the viewer's floating bar.
     pub bottom_room: f32,
+    /// A turn just asked for, in quarter turns, and when: the picture spins
+    /// to it from where it was.
+    spin: Option<(i8, f64)>,
     muted: bool,
     /// The play and pause sign over the picture.
     sign: PlaySign,
@@ -363,6 +396,12 @@ impl Player {
     /// Size and length of the open video, once ffprobe has told.
     pub fn info(&self) -> Option<VideoInfo> {
         self.playback.as_ref().and_then(|p| p.info().ok())
+    }
+
+    /// Spins the picture by `turns` quarter turns from where it is, as the
+    /// video is turned.
+    pub fn spin(&mut self, turns: i8, now: f64) {
+        self.spin = Some((turns, now));
     }
 
     pub fn area(&self) -> Option<egui::Rect> {
@@ -447,7 +486,25 @@ impl Player {
             let area = stage.with_max_y(stage.max.y - self.bottom_room);
             self.area = Some(area);
             if let Some(texture) = playback.texture() {
-                let rect = paint_turned(ui.painter(), area, texture, file.meta.rotate, egui::Color32::WHITE);
+                let rect = match self.spin.filter(|&(_, started)| now - started < SPIN) {
+                    Some((turns, started)) => {
+                        // Turned already; spun back to where it was, then on.
+                        let spun = spun(started, now);
+                        let before = turned_size(texture, file.meta.rotate.wrapping_add(turns.rem_euclid(2) as u8));
+                        let after = turned_size(texture, file.meta.rotate);
+                        let fit = |size: egui::Vec2| (area.width() / size.x).min(area.height() / size.y);
+                        let scale = fit(before) + (fit(after) - fit(before)) * spun;
+                        let angle = -f32::from(turns) * (1.0 - spun) * std::f32::consts::FRAC_PI_2;
+                        let (id, white) = (texture.id(), egui::Color32::WHITE);
+                        paint_spun(ui.painter(), area.center(), after * scale, id, file.meta.rotate, angle, white);
+                        ui.ctx().request_repaint();
+                        egui::Rect::from_center_size(area.center(), after * fit(after))
+                    }
+                    None => {
+                        self.spin = None;
+                        paint_turned(ui.painter(), area, texture, file.meta.rotate, egui::Color32::WHITE)
+                    }
+                };
                 let response = ui.interact(rect, ui.scope_id().with("video"), egui::Sense::click());
                 response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Video, true, "Video"));
                 // A click plays or pauses at once; a second click making it a

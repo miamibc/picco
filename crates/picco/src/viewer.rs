@@ -142,6 +142,30 @@ type KeptRenders = Arc<Mutex<[Vec<KeptRender>; 2]>>;
 /// How many pictures are kept for each copy.
 const KEPT: usize = 4;
 
+/// A photo turning a quarter after Rotate. Until the turned picture is
+/// made, the one on screen before it spins into its place.
+struct Spin {
+    path: PathBuf,
+    texture: egui::TextureHandle,
+    /// The render key of `texture`; a picture with another one is the
+    /// turned photo.
+    key: String,
+    /// The photo's size, as `shown_size` gives it for `texture`.
+    size: egui::Vec2,
+    /// Quarter turns from the picture in `texture`: where the spin starts
+    /// (past zero when Rotate came again mid-turn) and where it ends.
+    from: f32,
+    to: f32,
+    started: f64,
+}
+
+impl Spin {
+    /// Quarter turns from the picture in `texture` at `now`.
+    fn at(&self, now: f64) -> f32 {
+        self.from + (self.to - self.from) * crate::player::spun(self.started, now)
+    }
+}
+
 /// The tabs of the edit panel.
 #[derive(Default, Clone, Copy, PartialEq)]
 enum EditTab {
@@ -242,6 +266,8 @@ pub struct Viewer {
     star_puff: Option<star::Puff>,
     /// The space the photo or video is shown in.
     photo_area: Option<egui::Rect>,
+    /// The photo turning after Rotate.
+    spin: Option<Spin>,
     /// The whole stage, the floating bar's too, last frame.
     stage: Option<egui::Rect>,
     /// Where in the listing the photo is, on the bar; the filmstrip shows
@@ -264,6 +290,9 @@ impl Viewer {
         let action = self.show_photo(ui, file, position);
         let now = ui.input(|i| i.time);
         let Some(area) = self.photo_area else { return action };
+        if let Some(ViewerAction::Rotate(turns)) = action {
+            self.start_spin(now, file, turns);
+        }
         if matches!(action, Some(ViewerAction::ToggleStar)) && !self.still {
             if file.meta.star {
                 self.star_flight = None;
@@ -1271,6 +1300,21 @@ impl Viewer {
         let mut double_clicked = false;
         let mut action = None;
         ui.painter().rect_filled(stage, 0.0, crate::theme::palette(ui).stage);
+        // The spin ends once it has turned all the way and the turned
+        // picture is here (or, should it never come, a while later).
+        let now = ui.input(|i| i.time);
+        if let Some(spin) = &self.spin {
+            let turned = self.texture.as_ref().is_some_and(|(key, _)| key.0 == spin.path && key.1 != spin.key);
+            let done = now - spin.started >= crate::player::SPIN;
+            if spin.path != *self.texture.as_ref().map_or(&spin.path, |(key, _)| &key.0)
+                || (done && turned)
+                || now - spin.started > 5.0
+            {
+                self.spin = None;
+            } else if !done {
+                ui.ctx().request_repaint();
+            }
+        }
         // Handles are cheap to clone and keep `self` free for the zoom state.
         if let Some((key, texture)) = self.texture.clone() {
             let size = self.shown_size(&key, &texture);
@@ -1342,9 +1386,33 @@ impl Viewer {
                     );
                     ui.painter().galley(at, galley, egui::Color32::WHITE);
                 }
-                None => {
-                    ui.painter().with_clip_rect(area).image(shown_texture, rect, grid::full_uv(), egui::Color32::WHITE);
-                }
+                None => match self.spin.as_ref() {
+                    Some(spin) => {
+                        // The picture before the turn, spun, and sized from
+                        // its fit before the turn to its fit after.
+                        let size = spin.size;
+                        let same = (room.width() / size.x).min(room.height() / size.y).min(max_scale);
+                        let turned = (room.width() / size.y).min(room.height() / size.x).min(max_scale);
+                        let fit_at = |quarters: f32| if (quarters.round() as i32) % 2 == 0 { same } else { turned };
+                        let spun = crate::player::spun(spin.started, now);
+                        let fit = fit_at(spin.from) + (fit_at(spin.to) - fit_at(spin.from)) * spun;
+                        let angle = spin.at(now) * std::f32::consts::FRAC_PI_2;
+                        let (painter, id) = (ui.painter().with_clip_rect(area), spin.texture.id());
+                        crate::player::paint_spun(
+                            &painter,
+                            area.center(),
+                            size * fit,
+                            id,
+                            0,
+                            angle,
+                            egui::Color32::WHITE,
+                        );
+                    }
+                    None => {
+                        let painter = ui.painter().with_clip_rect(area);
+                        painter.image(shown_texture, rect, grid::full_uv(), egui::Color32::WHITE);
+                    }
+                },
             }
             let response =
                 ui.interact(rect.intersect(area), ui.scope_id().with("photo"), egui::Sense::click_and_drag());
@@ -1724,6 +1792,11 @@ impl Viewer {
     }
 
     #[cfg(test)]
+    pub fn is_spinning(&self) -> bool {
+        self.spin.is_some()
+    }
+
+    #[cfg(test)]
     pub fn effect_preview_count(&self) -> usize {
         self.effect_previews.count()
     }
@@ -1799,6 +1872,38 @@ impl Viewer {
 
     pub fn is_full_screen(&self) -> bool {
         self.full_screen
+    }
+
+    /// Starts the photo or video on screen spinning by `turns` quarter turns,
+    /// unless animations are off or the photo is zoomed or being edited
+    /// with a tool.
+    fn start_spin(&mut self, now: f64, file: &MediaFile, turns: i8) {
+        if self.still || self.tool.is_some() || self.zoom_mode != ZoomMode::Fit {
+            self.spin = None;
+            return;
+        }
+        if file.kind == MediaKind::Video {
+            self.player.spin(turns, now);
+            return;
+        }
+        match &mut self.spin {
+            Some(spin) if spin.path == file.path => {
+                spin.from = spin.at(now);
+                spin.to += f32::from(turns);
+                spin.started = now;
+            }
+            _ => {
+                self.spin = self.texture.as_ref().filter(|(key, _)| key.0 == file.path).map(|(key, texture)| Spin {
+                    path: file.path.clone(),
+                    texture: texture.clone(),
+                    key: key.1.clone(),
+                    size: self.shown_size(key, texture),
+                    from: 0.0,
+                    to: f32::from(turns),
+                    started: now,
+                });
+            }
+        }
     }
 
     /// Whether the photo is being edited: the edit panel instead of the

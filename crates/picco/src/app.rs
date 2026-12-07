@@ -4257,6 +4257,10 @@ impl PiccoApp {
         self.viewer.star_puffing()
     }
 
+    pub fn photo_spinning(&self) -> bool {
+        self.viewer.is_spinning()
+    }
+
     pub fn effect_preview_count(&self) -> usize {
         self.viewer.effect_preview_count()
     }

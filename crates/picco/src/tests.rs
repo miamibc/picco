@@ -711,6 +711,27 @@ fn editing_is_a_screen_of_its_own() {
 }
 
 #[test]
+fn rotating_spins_the_photo_into_place() {
+    let fixture = Fixture::new("spin");
+    let dir = fixture.dir.clone();
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 800.0])
+        .with_step_dt(0.05)
+        .build_eframe(move |cc| PiccoApp::new(&cc.egui_ctx, vec![dir], false));
+    wait_until(&mut harness, "the folder scan", |app| app.folder_count() == 1);
+    harness.state_mut().open_file_named("b.png");
+    wait_until(&mut harness, "the photo to load", |app| app.viewer_loaded());
+    harness.step();
+    harness.get_by_label("Rotate clockwise (Ctrl+R)").click();
+    harness.step();
+    harness.step();
+    assert!(harness.state().photo_spinning(), "the photo spins");
+    screenshot(&mut harness, "spin");
+    wait_until(&mut harness, "the turned photo", |app| app.viewer_loaded() && !app.photo_spinning());
+    assert!(fixture.ini().contains("rotate=rotate(1)"), "{}", fixture.ini());
+}
+
+#[test]
 fn round_buttons_beside_the_photo_step_through() {
     let fixture = Fixture::new("side-buttons");
     let mut harness = harness(&fixture.dir);
