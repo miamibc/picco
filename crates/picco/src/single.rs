@@ -15,8 +15,8 @@ use std::time::{Duration, Instant, SystemTime};
 /// one waits for it to take the letter.
 const LOOK: Duration = Duration::from_millis(200);
 const WAIT: Duration = Duration::from_secs(3);
-/// Letters older than this are from a start that gave up waiting; they are
-/// thrown away unread.
+/// Letters and drafts older than this are from a start that gave up
+/// waiting; they are thrown away unread.
 const STALE: Duration = Duration::from_secs(30);
 /// The most a letter may hold.
 const MOST: u64 = 1 << 20;
@@ -113,7 +113,9 @@ fn letters(inbox: &Path) -> Vec<Vec<PathBuf>> {
                     letters.push(bytes.split(|&b| b == 0).filter(|p| !p.is_empty()).map(from_bytes).collect());
                 }
             }
-            Some("letter" | "tmp") => {
+            // Left over from a start that gave up; a fresh draft is still
+            // being written.
+            Some("letter" | "tmp") if stale => {
                 let _ = fs::remove_file(&path);
             }
             _ => {}
