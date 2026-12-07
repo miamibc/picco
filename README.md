@@ -304,9 +304,10 @@ The **Picture** and **File** menu commands work on all selected photos.
 At the top is a bar: **←** with the name of the folder (or album) goes back to
 it (**Esc** too); in the middle are the file's name, date taken, size in pixels
 and weight; on the right are **Properties** (**Alt+Enter**), full screen and
-**⋯** — export, open in an editor, show on disk, to the trash. At the bottom is
-a bar: **Edit**, slideshow, previous and next, star, rotate and the caption
-field (saved on Enter).
+**⋯** — export, open in an editor, show on disk, to the trash. The round **‹**
+and **›** at the sides of the photo go to the previous and the next one. At the
+bottom is a bar: **Edit**, slideshow, star, rotate and the caption field (saved
+on Enter).
 
 The **Edit** button opens the editing panel:
 

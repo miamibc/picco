@@ -638,6 +638,29 @@ fn undo_and_redo_edits() {
 }
 
 #[test]
+fn round_buttons_beside_the_photo_step_through() {
+    let fixture = Fixture::new("side-buttons");
+    let mut harness = harness(&fixture.dir);
+    wait_until(&mut harness, "the folder scan", |app| app.folder_count() == 1);
+    harness.state_mut().open_file_named("b.png");
+    wait_until(&mut harness, "the photo to load", |app| app.viewer_loaded());
+    harness.step();
+    screenshot(&mut harness, "side-buttons");
+    let next = "Next (Right arrow; End for the last)";
+    let previous = "Previous (Left arrow; Home for the first)";
+    harness.get_by_label(next).click();
+    harness.run_steps(2);
+    assert_eq!(harness.state().selected_file(), Some(2));
+    assert!(harness.query_by_label(next).is_none(), "nothing after the last photo");
+    harness.get_by_label(previous).click();
+    harness.run_steps(2);
+    harness.get_by_label(previous).click();
+    harness.run_steps(2);
+    assert_eq!(harness.state().selected_file(), Some(0));
+    assert!(harness.query_by_label(previous).is_none(), "nothing before the first");
+}
+
+#[test]
 fn home_end_and_full_screen_in_viewer() {
     let fixture = Fixture::new("full-screen");
     let mut harness = harness(&fixture.dir);

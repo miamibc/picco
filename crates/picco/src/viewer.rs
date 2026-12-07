@@ -38,6 +38,12 @@ const MIN_ZOOM: f32 = 0.3;
 
 /// Wheel travel, in points, that moves to the next or previous photo.
 const WHEEL_STEP: f32 = 40.0;
+/// The round Previous and Next buttons beside the photo: their radius, how
+/// far in from the stage's edges, and the room they keep free beside a
+/// fitted photo.
+const SIDE_RADIUS: f32 = 22.0;
+const SIDE_INSET: f32 = 20.0;
+const SIDE_ROOM: f32 = 88.0;
 
 pub enum ViewerAction {
     Previous,
@@ -317,12 +323,15 @@ impl Viewer {
         if file.kind == MediaKind::Video {
             // Videos get the player instead of the photo editor.
             self.player.still = self.still;
-            let player_action = self.player.show(ui, file);
+            let mut player_action = self.player.show(ui, file).map(from_player);
             self.photo_area = self.player.area();
             if let Some(area) = self.photo_area {
                 self.paint_star_badge(ui, area, file.meta.star);
+                if !self.full_screen {
+                    player_action = player_action.or(self.side_buttons(ui, area, position));
+                }
             }
-            return action.or(player_action.map(from_player)).or_else(|| self.navigation_keys(ui, file));
+            return action.or(player_action).or_else(|| self.navigation_keys(ui, file));
         }
         self.player.stop();
         if !self.full_screen && (self.show_edit_panel || self.tool.is_some()) {
@@ -344,7 +353,7 @@ impl Viewer {
         let meta = self.effective_meta(file);
         self.update_rendering(ui.ctx(), file, &meta);
         self.update_original(ui.ctx(), file);
-        let picture_action = egui::CentralPanel::no_frame().show(ui, |ui| self.picture(ui, &meta)).inner;
+        let picture_action = egui::CentralPanel::no_frame().show(ui, |ui| self.picture(ui, &meta, position)).inner;
         self.update_detail(ui.ctx(), file, &meta);
         if action.is_none() && picture_action.is_some() {
             return picture_action;
@@ -447,13 +456,7 @@ impl Viewer {
                 action = Some(ViewerAction::Slideshow);
             }
             ui.separator();
-            if icons::button(ui, icons::CHEVRON_LEFT, tr!("Previous (Left arrow; Home for the first)")).clicked() {
-                action = Some(ViewerAction::Previous);
-            }
             ui.label(format!("{} / {}", position.0 + 1, position.1));
-            if icons::button(ui, icons::CHEVRON_RIGHT, tr!("Next (Right arrow; End for the last)")).clicked() {
-                action = Some(ViewerAction::Next);
-            }
             ui.separator();
             let star = if file.meta.star {
                 (icons::atom_in(icons::STAR, crate::theme::palette(ui).star), tr!("Starred"))
@@ -951,8 +954,11 @@ impl Viewer {
     /// library, like in Picasa), the wheel (next or previous photo), Ctrl+wheel
     /// or pinch (zoom) and dragging (look around a zoomed photo). Tools get
     /// the mouse to themselves and always see the whole photo.
-    fn picture(&mut self, ui: &mut egui::Ui, meta: &PhotoMeta) -> Option<ViewerAction> {
+    fn picture(&mut self, ui: &mut egui::Ui, meta: &PhotoMeta, position: (usize, usize)) -> Option<ViewerAction> {
         let area = ui.max_rect();
+        // Beside the round Previous and Next buttons, a fitted photo keeps clear of them.
+        let sides = !self.full_screen && self.tool.is_none();
+        let room = if sides { area.shrink2(egui::vec2(SIDE_ROOM, 0.0)) } else { area };
         self.photo_area = Some(area);
         let background = ui.interact(area, ui.scope_id().with("backdrop"), egui::Sense::click());
         let mut double_clicked = false;
@@ -968,7 +974,7 @@ impl Viewer {
             };
             // Small photos are not blown up, except while cropping, where room to aim helps.
             let max_scale = if matches!(self.tool, Some((_, Tool::Crop(_)))) { f32::INFINITY } else { 1.0 };
-            let fit = (area.width() / size.x).min(area.height() / size.y).min(max_scale);
+            let fit = (room.width() / size.x).min(room.height() / size.y).min(max_scale);
             self.fit_zoom = fit * base_scale;
             let zoomable = self.tool.is_none();
             // The zoom the mode asks for; tools show the photo fitted.
@@ -1067,15 +1073,62 @@ impl Viewer {
             let size = thumb.size_vec2();
             let photo_side = self.header_size.as_ref().and_then(|(_, size)| *size).map(|(w, h)| w.max(h) as f32);
             let limit = photo_side.map_or(f32::INFINITY, |side| side / size.max_elem());
-            let fit = (area.width() / size.x).min(area.height() / size.y).min(limit);
+            let fit = (room.width() / size.x).min(room.height() / size.y).min(limit);
             let rect = egui::Rect::from_center_size(area.center(), size * fit);
             ui.painter().image(thumb.id(), rect, grid::full_uv(), egui::Color32::WHITE);
         } else {
             ui.centered_and_justified(|ui| ui.spinner());
         }
         self.paint_star_badge(ui, area, meta.star);
+        if sides && let Some(side) = self.side_buttons(ui, area, position) {
+            return Some(side);
+        }
         if self.tool.is_none() && (double_clicked || background.double_clicked()) {
             return Some(ViewerAction::Close);
+        }
+        action
+    }
+
+    /// The round Previous and Next buttons at the sides of `stage`; none
+    /// where there is no photo that way.
+    fn side_buttons(
+        &self,
+        ui: &egui::Ui,
+        stage: egui::Rect,
+        (position, count): (usize, usize),
+    ) -> Option<ViewerAction> {
+        let mut action = None;
+        let sides = [
+            (
+                position > 0,
+                -1.0,
+                icons::CHEVRON_LEFT,
+                tr!("Previous (Left arrow; Home for the first)"),
+                ViewerAction::Previous,
+            ),
+            (
+                position + 1 < count,
+                1.0,
+                icons::CHEVRON_RIGHT,
+                tr!("Next (Right arrow; End for the last)"),
+                ViewerAction::Next,
+            ),
+        ];
+        for (there, side, icon, name, act) in sides {
+            if !there {
+                continue;
+            }
+            let x = stage.center().x + side * (stage.width() / 2.0 - SIDE_INSET - SIDE_RADIUS);
+            let rect =
+                egui::Rect::from_center_size(egui::pos2(x, stage.center().y), egui::Vec2::splat(2.0 * SIDE_RADIUS));
+            let response = ui.interact(rect, ui.scope_id().with(("side", icon)), egui::Sense::click());
+            // The stage is dark in either theme.
+            let fill = egui::Color32::from_white_alpha(if response.hovered() { 36 } else { 15 });
+            ui.painter().circle_filled(rect.center(), SIDE_RADIUS, fill);
+            icons::paint(ui.painter(), rect.center(), icon, 20.0, egui::Color32::from_gray(232));
+            if icons::named(response, name).clicked() {
+                action = Some(act);
+            }
         }
         action
     }
