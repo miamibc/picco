@@ -3627,6 +3627,8 @@ impl PiccoApp {
             Some(ViewerAction::Export) => self.open_export(),
             Some(ViewerAction::OpenInEditor) => self.open_in_editor(),
             Some(ViewerAction::LocateOnDisk) => self.locate_on_disk(),
+            Some(ViewerAction::Save) => self.save_targets(),
+            Some(ViewerAction::SaveCopy) => self.save_copies(),
             None => {}
         }
     }

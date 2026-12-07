@@ -69,6 +69,9 @@ pub enum ViewerAction {
     Export,
     OpenInEditor,
     LocateOnDisk,
+    /// Writes the edits into the file, the original kept; or into a copy.
+    Save,
+    SaveCopy,
     /// A new file was created in the folder (a saved video frame).
     FileAdded(PathBuf),
     Status(String),
@@ -952,7 +955,13 @@ impl Viewer {
         }
         self.edit_tabs(ui);
         ui.add_space(4.0);
-        egui::ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| self.edit_body(ui, file)).inner
+        let saved = egui::Panel::bottom("edit_footer")
+            .frame(egui::Frame::new().inner_margin(egui::Margin { left: 0, right: 0, top: 12, bottom: 0 }))
+            .show(ui, |ui| save_buttons(ui, !file.meta.filters.0.is_empty()))
+            .inner;
+        let action =
+            egui::ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| self.edit_body(ui, file)).inner;
+        action.or(saved)
     }
 
     /// Basic, Tuning and Effects, one switch of three across the panel.
@@ -1996,4 +2005,43 @@ fn edit_name(id: &str) -> String {
         _ => effects::spec(id).map_or(id, |spec| crate::i18n::tr(spec.label)),
     };
     name.to_owned()
+}
+
+/// Save and Save a Copy, side by side, and what they do; greyed out with
+/// nothing to save.
+fn save_buttons(ui: &mut egui::Ui, edited: bool) -> Option<ViewerAction> {
+    let p = crate::theme::palette(ui);
+    let mut action = None;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        let size = egui::vec2((ui.available_width() - 8.0) / 2.0, 38.0);
+        let font = crate::theme::weight(crate::theme::SEMIBOLD, 13.0);
+        let save = egui::Button::new(egui::RichText::new(tr!("Save")).font(font).color(p.on_accent))
+            .fill(p.accent)
+            .corner_radius(9)
+            .min_size(size);
+        if ui
+            .add_enabled(edited, save)
+            .on_hover_text(tr!("Write the edits into the file; the original is kept"))
+            .clicked()
+        {
+            action = Some(ViewerAction::Save);
+        }
+        let copy = egui::Button::new(tr!("Save a Copy"))
+            .fill(egui::Color32::TRANSPARENT)
+            .stroke(egui::Stroke::new(1.0, p.float_line))
+            .corner_radius(9)
+            .min_size(size);
+        if ui
+            .add_enabled(edited, copy)
+            .on_hover_text(tr!("A new file next to this one; this one stays as it is"))
+            .clicked()
+        {
+            action = Some(ViewerAction::SaveCopy);
+        }
+    });
+    ui.add_space(6.0);
+    let note = tr!("Until you press Save, the file does not change: the edits live in .picasa.ini.");
+    ui.label(egui::RichText::new(note).size(12.0).color(p.text_faint));
+    action
 }

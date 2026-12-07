@@ -674,6 +674,18 @@ fn editing_is_a_screen_of_its_own() {
     harness.get_by_label("Undo").click();
     harness.run_steps(2);
     harness.get_by_label("b.png   ·   No edits");
+    assert!(harness.get_by_label("Save").accesskit_node().is_disabled(), "nothing to save");
+
+    // Save a Copy makes a new file; Save writes the edits into this one.
+    harness.get_by_label("Auto Contrast").click();
+    harness.run_steps(2);
+    harness.get_by_label("Save a Copy").click();
+    harness.run_steps(2);
+    assert!(fixture.dir.join("b-1.jpg").exists(), "the copy");
+    harness.get_by_label("Save").click();
+    harness.run_steps(2);
+    assert!(fixture.dir.join(".picasaoriginals/b.png").exists(), "the original kept");
+    harness.get_by_label("b.png   ·   No edits");
     harness.key_press(Key::Escape);
     harness.run_steps(2);
     assert!(harness.state().is_viewing(), "Esc leaves editing, not the photo");

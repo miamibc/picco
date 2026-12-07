@@ -339,9 +339,9 @@ smaller copy, so even a long stack of edits keeps up. **Enter** applies,
 **Undo** removes the last edit, **Undo All** removes them all.
 
 Edits are stored in `.picasa.ini`; the file itself does not change. To write
-them into the file, use **File → Save** (the original is kept in
-`.picasaoriginals`, **File → Revert** brings it back) or **Save a Copy**
-(`name-1.jpg` appears next to it).
+them into the file, use **Save** at the foot of the editing panel or in the
+**File** menu (the original is kept in `.picasaoriginals`, **File → Revert**
+brings it back), or **Save a Copy** (`name-1.jpg` appears next to it).
 
 ### Video
 
