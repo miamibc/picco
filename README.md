@@ -324,10 +324,11 @@ Back to Viewer** (**Esc** too), the file's name with how many edits it has,
 - **Tuning**: the photo's levels in red, green and blue, then fill light,
   highlights, shadows and color temperature, each slider with its number, and
   **Reset Sliders**.
-- **Effects**: Picasa effects (sharpen, sepia, B&W, warmify, film grain, tint,
-  saturation, soft focus, glow, filtered B&W, focal B&W, graduated tint).
-- **Creative Kit**: Picnik effects (HDR-ish, Lomo, Holga, vignette, frames,
-  Polaroid, Pencil Sketch, Duo-Tone and more).
+- **Effects**, three in a row, each over a small copy of this very photo with
+  it (made in the background): Picasa effects (sharpen, sepia, B&W, warmify,
+  film grain, tint, saturation, soft focus, glow, filtered B&W, focal B&W,
+  graduated tint), and under them the **Creative Kit** of Picnik (HDR-ish,
+  Lomo, Holga, vignette, frames, Polaroid, Pencil Sketch, Duo-Tone and more).
 
 Effects with settings open a panel with sliders, and handles on the photo: the
 center of focal effects is dragged or set with a click, their circle is pulled

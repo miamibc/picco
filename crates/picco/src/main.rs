@@ -4,6 +4,7 @@
 mod i18n;
 mod app;
 mod collage_view;
+mod effect_previews;
 mod filmstrip;
 mod folder_manager;
 mod grid;

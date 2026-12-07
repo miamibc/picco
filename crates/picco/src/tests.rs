@@ -635,6 +635,8 @@ fn undo_and_redo_edits() {
     assert_eq!(filters(&fixture).as_deref(), Some("filters=bw=1;"), "redo brings edits back oldest first");
 
     // A new edit ends the redo history.
+    harness.get_by_label("Warmify").scroll_to_me();
+    harness.run_steps(8);
     harness.get_by_label("Warmify").click();
     harness.step();
     harness.step();
@@ -2130,8 +2132,14 @@ fn effect_tool_places_center_on_rotated_photo() {
     harness.step();
     wait_until(&mut harness, "the rotated photo", |app| app.viewer_loaded());
 
-    // One-click effects are added at once.
+    // One-click effects are added at once; each shows the photo with it.
     edit_tab(&mut harness, "Effects");
+    use picco_core::effects::Group;
+    let all =
+        crate::effect_previews::specs(Group::Picasa).chain(crate::effect_previews::specs(Group::Creative)).count();
+    wait_until(&mut harness, "the effect previews", |app| app.effect_preview_count() == all);
+    harness.run_steps(2);
+    screenshot(&mut harness, "effects");
     harness.get_by_label("Sepia").click();
     harness.step();
     assert!(fixture.ini().contains("filters=sepia=1;\r\n"), "{}", fixture.ini());

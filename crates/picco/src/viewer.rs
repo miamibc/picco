@@ -3,6 +3,7 @@
 //! The photo is decoded once into a working copy; edits are then rendered
 //! from that copy in the background, so slider changes preview quickly.
 
+use crate::effect_previews::{self, EffectPreviews};
 use crate::grid;
 use crate::icons;
 use crate::info;
@@ -194,6 +195,8 @@ pub struct Viewer {
     edit_tab: EditTab,
     /// The levels of the photo with its edits, for the Tuning tab.
     levels: crate::info::Levels,
+    /// The photo with each effect, for the Effects tab.
+    effect_previews: EffectPreviews,
     /// The open Crop or Straighten tool and the file it belongs to.
     tool: Option<(PathBuf, Tool)>,
     player: Player,
@@ -1100,24 +1103,29 @@ impl Viewer {
 
         if self.edit_tab == EditTab::Effects {
             let mut open_effect = None;
-            ui.horizontal_wrapped(|ui| {
-                for spec in effects::SPECS.iter().filter(|s| s.group == Group::Picasa) {
-                    if ui.button(crate::i18n::tr(spec.label)).clicked() {
-                        open_effect = Some(spec);
-                    }
-                }
-            });
-            egui::CollapsingHeader::new(tr!("Creative Kit")).default_open(false).show(ui, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    for spec in
-                        effects::SPECS.iter().filter(|s| s.group == Group::Creative && s.id != "ReanimatedEyeColor")
-                    {
-                        if ui.button(crate::i18n::tr(spec.label)).clicked() {
-                            open_effect = Some(spec);
+            self.effect_previews.update(ui.ctx(), file);
+            let previews = &self.effect_previews;
+            let width = (ui.available_width() - 16.0) / 3.0;
+            let mut grid = |ui: &mut egui::Ui, group: Group| {
+                let specs: Vec<_> = effect_previews::specs(group).collect();
+                for row in specs.chunks(3) {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        for &spec in row {
+                            let label = crate::i18n::tr(spec.label);
+                            if effect_tile(ui, previews.get(spec.id), label, width).clicked() {
+                                open_effect = Some(spec);
+                            }
                         }
-                    }
-                });
-            });
+                    });
+                    ui.add_space(6.0);
+                }
+            };
+            grid(ui, Group::Picasa);
+            ui.add_space(10.0);
+            ui.label(egui::RichText::new(tr!("Creative Kit")).font(crate::theme::weight(crate::theme::SEMIBOLD, 13.0)));
+            ui.add_space(4.0);
+            grid(ui, Group::Creative);
             if let Some(spec) = open_effect {
                 if spec.params.is_empty() {
                     stack.0.push(effects::to_filter(spec, &[]));
@@ -1658,6 +1666,11 @@ impl Viewer {
         self.ahead.values().filter(|p| p.is_ok()).count()
     }
 
+    #[cfg(test)]
+    pub fn effect_preview_count(&self) -> usize {
+        self.effect_previews.count()
+    }
+
     /// True once the picture for this file and its saved edits is on screen.
     #[cfg(test)]
     pub fn is_loaded(&self, file: &MediaFile) -> bool {
@@ -1898,4 +1911,42 @@ fn tile(ui: &mut egui::Ui, icon: char, label: &str, width: f32) -> egui::Respons
     let words = painter.layout(label.to_owned(), font, p.text, rect.width() - 24.0);
     painter.galley(egui::pos2(rect.left() + 12.0, mark.bottom() + 10.0), words, p.text);
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// An effect in the Effects tab: the photo with it, `width` square, and its
+/// name under it.
+fn effect_tile(ui: &mut egui::Ui, preview: Option<&egui::TextureHandle>, label: &str, width: f32) -> egui::Response {
+    let p = crate::theme::palette(ui);
+    let font = egui::FontId::proportional(12.0);
+    let words = ui.painter().layout_no_wrap(label.to_owned(), font.clone(), p.text_soft);
+    let (rect, response) =
+        ui.allocate_exact_size(egui::vec2(width, width + 6.0 + words.size().y), egui::Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+    let hovered = response.hovered();
+    let square = egui::Rect::from_min_size(rect.min, egui::vec2(width, width));
+    match preview {
+        Some(texture) => {
+            egui::Image::from_texture(texture).corner_radius(8).paint_at(ui, square);
+        }
+        None => {
+            ui.painter().rect_filled(square, 8.0, p.field);
+        }
+    }
+    if hovered {
+        ui.painter().rect_stroke(
+            square.expand(3.0),
+            10.0,
+            egui::Stroke::new(2.0, p.float_line),
+            egui::StrokeKind::Middle,
+        );
+    }
+    // Long names end in "…", whole on hover.
+    let mut job =
+        egui::text::LayoutJob::simple_singleline(label.to_owned(), font, if hovered { p.text } else { p.text_soft });
+    job.wrap = egui::text::TextWrapping::truncate_at_width(width);
+    let words = ui.fonts_mut(|f| f.layout_job(job));
+    let cut = words.elided;
+    ui.painter().galley(egui::pos2(rect.left(), square.bottom() + 6.0), words, p.text_soft);
+    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+    if cut { response.on_hover_text(label) } else { response }
 }

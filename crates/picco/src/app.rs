@@ -4255,6 +4255,10 @@ impl PiccoApp {
         self.viewer.star_puffing()
     }
 
+    pub fn effect_preview_count(&self) -> usize {
+        self.viewer.effect_preview_count()
+    }
+
     pub fn viewer_loaded(&self) -> bool {
         self.current.and_then(|at| self.file(at)).is_some_and(|file| self.viewer.is_loaded(file))
     }
