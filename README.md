@@ -42,7 +42,7 @@ you press **Save**.
   histogram.
 - **Effects** from Picasa and the **Creative Kit** of Picnik: sepia, B&W,
   warmify, film grain, soft focus, glow, Lomo, Holga, HDR-ish, Polaroid, pencil
-  sketch and more.
+  sketch and more, each previewed on a small copy of your photo.
 - Every edit is non-destructive and stored the way Picasa stored it;
   **Original** shows the photo before edits while the button is held.
 
@@ -73,8 +73,8 @@ straight out of the camera.
 
 ## Everything else
 
-- Light and dark themes that follow the system, English and Russian interface,
-  ready for more languages.
+- Light and dark themes that follow the system, an accent colour to choose,
+  English and Russian interface, ready for more languages.
 - The source is open under the Apache 2.0 license.
 
 *The photos in the screenshots are from Wikimedia Commons, released into the
