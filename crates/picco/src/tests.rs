@@ -3496,7 +3496,33 @@ fn website_shots() {
     harness.key_press_modifiers(Modifiers::ALT, Key::Enter);
     harness.step();
 
+    // The viewer: the photo, its bar and the filmstrip of its folder.
+    harness.state_mut().select_folder(index("Lighthouses"));
+    harness.step();
+    harness.state_mut().open_file_named("144.jpg");
+    wait_until(&mut harness, "the photo", |app| app.viewer_loaded());
+    wait_until(&mut harness, "thumbnails", |app| app.thumbnails_pending() == 0);
+    shot(&mut harness, "picco-6");
+
+    // Effects over small copies of the photo.
+    harness.state_mut().select_folder(index("Flowers"));
+    harness.step();
+    harness.state_mut().open_file_named("324.jpg");
+    wait_until(&mut harness, "the photo", |app| app.viewer_loaded());
+    harness.state_mut().open_edit_panel();
+    harness.step();
+    edit_tab(&mut harness, "Effects");
+    use picco_core::effects::Group;
+    let all =
+        crate::effect_previews::specs(Group::Picasa).chain(crate::effect_previews::specs(Group::Creative)).count();
+    wait_until(&mut harness, "the effect previews", |app| app.effect_preview_count() == all);
+    shot(&mut harness, "picco-7");
+    harness.key_press(Key::Escape);
+    harness.step();
+
     // The viewer with the edit panel.
+    harness.state_mut().select_folder(index("Mountain Lakes"));
+    harness.step();
     harness.state_mut().open_file_named("088.jpg");
     wait_until(&mut harness, "the photo", |app| app.viewer_loaded());
     harness.state_mut().open_edit_panel();

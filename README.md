@@ -34,6 +34,17 @@ you press **Save**.
 <img src="docs/screenshots/picco-4.webp#gh-dark-mode-only" width="100%" alt="Places: photos grouped by where they were taken">
 <img src="docs/screenshots/picco-4-light.webp#gh-light-mode-only" width="100%" alt="Places: photos grouped by where they were taken">
 
+## Viewer
+
+- The photo in the middle, round Previous and Next buttons beside it, and a
+  bar floating under it: star, rotations, **Edit**, slideshow and zoom; below,
+  the caption and a filmstrip of the folder.
+- One window: when Picco is already open, a photo opened from the file manager
+  shows there.
+
+<img src="docs/screenshots/picco-6.webp#gh-dark-mode-only" width="100%" alt="The viewer: the photo, its bar and the filmstrip">
+<img src="docs/screenshots/picco-6-light.webp#gh-light-mode-only" width="100%" alt="The viewer: the photo, its bar and the filmstrip">
+
 ## Editing
 
 - **Basic fixes**: crop with ready-made proportions, straighten, *I'm Feeling
@@ -48,6 +59,8 @@ you press **Save**.
 
 <img src="docs/screenshots/picco-2.webp#gh-dark-mode-only" width="100%" alt="Editing: basic fixes, tuning and effects">
 <img src="docs/screenshots/picco-2-light.webp#gh-light-mode-only" width="100%" alt="Editing: basic fixes, tuning and effects">
+<img src="docs/screenshots/picco-7.webp#gh-dark-mode-only" width="100%" alt="Effects: previews on small copies of your photo">
+<img src="docs/screenshots/picco-7-light.webp#gh-light-mode-only" width="100%" alt="Effects: previews on small copies of your photo">
 
 ## Properties for the curious
 

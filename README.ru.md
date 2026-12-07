@@ -34,6 +34,17 @@ Picco небольшой (один файл, установка не нужна)
 <img src="docs/screenshots/picco-4.webp#gh-dark-mode-only" width="100%" alt="Места: фото по месту съёмки">
 <img src="docs/screenshots/picco-4-light.webp#gh-light-mode-only" width="100%" alt="Места: фото по месту съёмки">
 
+## Просмотр
+
+- Фото посередине, по бокам круглые кнопки «назад» и «вперёд», под фото
+  плавает панель: звёздочка, повороты, **Правка**, слайд-шоу и масштаб; ниже —
+  подпись и лента миниатюр папки.
+- Одно окно: если Picco уже открыт, фото из файлового менеджера показывается
+  в нём.
+
+<img src="docs/screenshots/picco-6.webp#gh-dark-mode-only" width="100%" alt="Просмотр: фото, панель и лента миниатюр">
+<img src="docs/screenshots/picco-6-light.webp#gh-light-mode-only" width="100%" alt="Просмотр: фото, панель и лента миниатюр">
+
 ## Правка
 
 - **Основные исправления**: кадрирование с готовыми пропорциями, выравнивание
@@ -48,6 +59,8 @@ Picco небольшой (один файл, установка не нужна)
 
 <img src="docs/screenshots/picco-2.webp#gh-dark-mode-only" width="100%" alt="Правка: основные исправления, настройка и эффекты">
 <img src="docs/screenshots/picco-2-light.webp#gh-light-mode-only" width="100%" alt="Правка: основные исправления, настройка и эффекты">
+<img src="docs/screenshots/picco-7.webp#gh-dark-mode-only" width="100%" alt="Эффекты: превью на маленьких копиях вашего фото">
+<img src="docs/screenshots/picco-7-light.webp#gh-light-mode-only" width="100%" alt="Эффекты: превью на маленьких копиях вашего фото">
 
 ## Свойства для любопытных
 
