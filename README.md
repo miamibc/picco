@@ -321,7 +321,9 @@ Back to Viewer** (**Esc** too), the file's name with how many edits it has,
   corners; the proportions of Picasa 3 — print sizes, 4:3, 16:10, 16:9, 5:3, as
   shot, as the screen — and the last one picked stays for the next photo),
   Straighten (level the horizon), I'm Feeling Lucky, Auto Contrast, Auto Color.
-- **Tuning**: fill light, highlights, shadows, color temperature.
+- **Tuning**: the photo's levels in red, green and blue, then fill light,
+  highlights, shadows and color temperature, each slider with its number, and
+  **Reset Sliders**.
 - **Effects**: Picasa effects (sharpen, sepia, B&W, warmify, film grain, tint,
   saturation, soft focus, glow, filtered B&W, focal B&W, graduated tint).
 - **Creative Kit**: Picnik effects (HDR-ish, Lomo, Holga, vignette, frames,

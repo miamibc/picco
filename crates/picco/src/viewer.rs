@@ -192,6 +192,8 @@ pub struct Viewer {
     editing: bool,
     /// The edit panel's tab, kept from photo to photo.
     edit_tab: EditTab,
+    /// The levels of the photo with its edits, for the Tuning tab.
+    levels: crate::info::Levels,
     /// The open Crop or Straighten tool and the file it belongs to.
     tool: Option<(PathBuf, Tool)>,
     player: Player,
@@ -1033,17 +1035,45 @@ impl Viewer {
             let mut values = [0usize, 1, 2, 4].map(|i| current.and_then(|f| f.float(i)).unwrap_or(0.0));
             let neutral = current.and_then(|f| f.color(3)).unwrap_or(0);
             let mut changed = false;
+            let p = crate::theme::palette(ui);
+            // The levels of the photo with its saved edits; the room for
+            // them while they are measured.
+            let frame = egui::Frame::new().fill(p.base).stroke(egui::Stroke::new(1.0, p.line)).corner_radius(10);
+            frame.inner_margin(10).show(ui, |ui| match self.levels.of(ui.ctx(), file) {
+                Some(levels) => crate::info::paint_histogram(ui, levels, 80.0),
+                None => {
+                    ui.allocate_exact_size(egui::vec2(ui.available_width(), 80.0), egui::Sense::hover());
+                }
+            });
+            ui.add_space(12.0);
+            let slider_width = ui.spacing().slider_width;
+            ui.spacing_mut().slider_width = ui.available_width();
             for (value, (label, range)) in values.iter_mut().zip([
                 (tr!("Fill Light"), 0.0..=1.0),
                 (tr!("Highlights"), 0.0..=0.48),
                 (tr!("Shadows"), 0.0..=0.48),
                 (tr!("Color Temperature"), -1.0..=1.0),
             ]) {
-                let response = ui.add(egui::Slider::new(value, range).text(label).show_value(false));
+                // The name, and the value out of 100 (-100 to 100 for the temperature).
+                let percent = *value / range.end() * 100.0;
+                // Painted, so the slider alone carries the name.
+                let font = crate::theme::weight(crate::theme::MEDIUM, 13.0);
+                let name = ui.painter().layout_no_wrap(label.to_owned(), font, p.text);
+                let number =
+                    ui.painter().layout_no_wrap(format!("{percent:.0}"), egui::FontId::proportional(13.0), p.text_soft);
+                let (row, _) =
+                    ui.allocate_exact_size(egui::vec2(ui.available_width(), name.size().y), egui::Sense::hover());
+                ui.painter().galley(row.left_top(), name, p.text);
+                ui.painter().galley(egui::pos2(row.right() - number.size().x, row.top()), number, p.text_soft);
+                let response = ui.add(egui::Slider::new(value, range).show_value(false));
+                let now = f64::from(*value);
+                response.widget_info(|| egui::WidgetInfo::slider(true, now, label));
                 changed |= response.changed();
                 // Save when a drag ends, or right away for keyboard and accessibility changes.
                 commit |= response.drag_stopped() || (response.changed() && !response.dragged());
+                ui.add_space(10.0);
             }
+            ui.spacing_mut().slider_width = slider_width;
             if changed {
                 let [fill, highlights, shadows, temperature] = values;
                 let tuning = Filter::effect(
@@ -1060,6 +1090,11 @@ impl Viewer {
                     Some(last) if on_top => *last = tuning,
                     _ => stack.0.push(tuning),
                 }
+            }
+            let reset = egui::Button::new(egui::RichText::new(tr!("Reset Sliders")).color(p.text_soft));
+            if ui.add_enabled(on_top, reset.frame_when_inactive(false)).clicked() {
+                stack.0.pop();
+                commit = true;
             }
         }
 

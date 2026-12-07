@@ -1873,6 +1873,18 @@ fn edit_panel_writes_filters_and_renders_them() {
         fixture.ini()
     );
 
+    harness.run_steps(20);
+    screenshot(&mut harness, "editor-tuning");
+    // Reset takes the sliders' edit away.
+    harness.get_by_label("Reset Sliders").click();
+    harness.step();
+    assert!(fixture.ini().contains("filters=bw=1;\r\n"), "{}", fixture.ini());
+    harness.step();
+    assert!(harness.get_by_label("Reset Sliders").accesskit_node().is_disabled());
+    harness.get_by_label("Fill Light").set_value_accesskit(0.5);
+    harness.step();
+    assert!(fixture.ini().contains("finetune2"), "{}", fixture.ini());
+
     harness.get_by_label("Undo All Edits").scroll_to_me();
     harness.run_steps(8);
     harness.get_by_label("Undo").click();
@@ -3375,7 +3387,8 @@ fn website_shots() {
     wait_until(&mut harness, "the photo", |app| app.viewer_loaded());
     harness.state_mut().open_edit_panel();
     harness.step();
-    wait_until(&mut harness, "filmstrip", |app| app.thumbnails_pending() == 0);
+    edit_tab(&mut harness, "Tuning");
+    wait_for_label(&mut harness, "Histogram");
     shot(&mut harness, "picco-2");
     // Out of editing, then out of the viewer.
     harness.key_press(Key::Escape);
