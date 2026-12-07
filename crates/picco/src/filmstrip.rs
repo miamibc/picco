@@ -136,7 +136,9 @@ pub fn under_photo(
     counter: &str,
 ) -> Option<Pick> {
     let p = crate::theme::palette(ui);
-    let widths: Vec<f32> = items.iter().map(|(_, f)| FILM_HEIGHT * grid::aspect(thumbs, f).min(FILM_WIDEST)).collect();
+    // Whole pixels, so a thumbnail a hair off its usual shape moves nothing.
+    let widths: Vec<f32> =
+        items.iter().map(|(_, f)| (FILM_HEIGHT * grid::aspect(thumbs, f).min(FILM_WIDEST)).round()).collect();
     let mut starts = Vec::with_capacity(widths.len());
     let mut x = RING_ROOM;
     for width in &widths {
