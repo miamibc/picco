@@ -4,6 +4,7 @@
 mod i18n;
 mod app;
 mod backdrop;
+mod cli;
 mod collage_view;
 mod effect_previews;
 mod export_view;
@@ -31,6 +32,13 @@ mod viewer;
 use std::path::PathBuf;
 
 fn main() -> eframe::Result {
+    let words: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    if cli::wanted(&words) {
+        #[cfg(windows)]
+        speak_to_the_console();
+        picco_core::plugins::set(picco_core::config::load_plugins());
+        std::process::exit(cli::export(&words[1..], &mut std::io::stdout(), &mut std::io::stderr()));
+    }
     // Folders given on the command line are watched in addition to saved
     // ones. A photo given there ("Open with Picco") opens in the viewer; its
     // folder is shown, but not kept, unless it is in the library already.
@@ -73,4 +81,16 @@ fn main() -> eframe::Result {
             Ok(Box::new(app))
         }),
     )
+}
+
+/// A windowed program on Windows has no console of its own: what it prints
+/// goes to the one it was started from. Output sent to a file stays there.
+#[cfg(windows)]
+fn speak_to_the_console() {
+    use windows_sys::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
+    // SAFETY: takes a constant, returns whether it worked; without a console
+    // there is nobody to read.
+    unsafe {
+        AttachConsole(ATTACH_PARENT_PROCESS);
+    }
 }

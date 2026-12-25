@@ -412,6 +412,18 @@ on the picture also pauses and plays it, and ▶ / ⏸ show when the mouse moves
   watermark in the corner, numbers before the file names that keep the order,
   and what becomes of videos: copied, a photo of the first frame, or MP4 (H.264)
   cut at the trim points. The choices are remembered.
+- **From the command line**, without a window — for scripts, such as putting a
+  gallery on a site:
+
+  ```sh
+  picco export --to site/party --max-side 1600 --videos mp4 ~/Pictures/Party
+  ```
+
+  Photos come out with all their edits; `--quality`, `--watermark`, `--numbers`
+  and `--videos copy|frame|mp4` are the choices of the dialog, `--starred` takes
+  only starred photos, `--sort date` orders them by date. Folders inside a folder
+  keep their places. `picco export --help` lists everything. In Windows' own
+  `cmd`, start it with `start /wait picco …` to wait for the end.
 - **Rename…** (**F2**), **Locate on Disk** (**Ctrl+Enter**), **Open in Editor**
   (**Ctrl+Shift+O**), **Move to Trash…** (**Delete**; the Linux, Windows and
   macOS trash; *Don't ask again* skips the question, **Tools → Options…**
