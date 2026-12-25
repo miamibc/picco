@@ -14,6 +14,7 @@ use crate::thumbs::{Thumb, ThumbCache};
 use crate::viewer::{self, Viewer, ViewerAction};
 use eframe::egui;
 use picco_core::album_file::{self, Album, Entry};
+use picco_core::colors::Colors;
 use picco_core::export::{self, ExportOptions};
 use picco_core::filters::{Filter, FilterStack};
 use picco_core::folders::FolderRules;
@@ -128,6 +129,8 @@ pub struct PiccoApp {
     starred_only: bool,
     /// Show only videos (the ▶ filter).
     videos_only: bool,
+    /// Photos of one color only, and what colors photos have.
+    colors: crate::color_filter::ColorFilter,
     show_hidden: bool,
     captions: CaptionMode,
     sort_by: SortBy,
@@ -279,6 +282,7 @@ impl PiccoApp {
             focus_search: false,
             starred_only: false,
             videos_only: false,
+            colors: Default::default(),
             show_hidden: false,
             captions: CaptionMode::None,
             sort_by: SortBy::Date,
@@ -1017,17 +1021,48 @@ impl PiccoApp {
         }
     }
 
+    /// While a color is asked for, looks at the photos not looked at yet: the
+    /// ones in the source first, then the rest of the library.
+    fn look_at_colors(&mut self, ctx: &egui::Context) {
+        if self.wanted_colors().is_empty() {
+            self.colors.rest();
+            return;
+        }
+        let mut colors = std::mem::take(&mut self.colors);
+        let files = || {
+            let mut order = self.listing_in(self.source.as_ref(), None, Colors::default());
+            let first: std::collections::HashSet<FileRef> = order.iter().copied().collect();
+            let all = self.folders.iter().enumerate().flat_map(|(fi, f)| (0..f.files.len()).map(move |i| (fi, i)));
+            order.extend(all.filter(|at| !first.contains(at)));
+            order.into_iter().filter_map(|at| self.file(at)).collect()
+        };
+        colors.look_at(ctx, files, self.persist_settings);
+        self.colors = colors;
+    }
+
     /// What `source` lists, with the search, filters and sort order applied;
     /// `keep` is listed whatever the filters say.
     fn listing_of(&self, source: Option<&Source>, keep: Option<FileRef>) -> Vec<FileRef> {
+        self.listing_in(source, keep, self.wanted_colors())
+    }
+
+    /// The colors asked for next to the search and in it.
+    fn wanted_colors(&self) -> Colors {
+        let (typed, _) = crate::color_filter::from_search(&self.search.trim().to_lowercase());
+        self.colors.chosen.into_iter().fold(typed, Colors::with)
+    }
+
+    /// Like [`Self::listing_of`], with photos of all these colors.
+    fn listing_in(&self, source: Option<&Source>, keep: Option<FileRef>, colors: Colors) -> Vec<FileRef> {
         let query = self.search.trim().to_lowercase();
+        let (_, words) = crate::color_filter::from_search(&query);
         let album = match source {
             Some(Source::Album(token)) if query.is_empty() => Some(token.as_str()),
             _ => None,
         };
         if source == Some(&Source::All) && query.is_empty() {
             let folders = self.folder_order().into_iter();
-            return folders.flat_map(|fi| self.listing_of(Some(&Source::Folder(fi)), keep)).collect();
+            return folders.flat_map(|fi| self.listing_in(Some(&Source::Folder(fi)), keep, colors)).collect();
         }
         if source == Some(&Source::Duplicates) && query.is_empty() {
             return self.duplicates.iter().copied().filter(|&at| self.file(at).is_some()).collect();
@@ -1052,7 +1087,7 @@ impl PiccoApp {
             _ => Vec::new(),
         };
         let starred = self.starred_only || source == Some(&Source::Starred);
-        let query = query.as_str();
+        let words = words.as_str();
         let mut listing: Vec<FileRef> = folders
             .into_iter()
             .flat_map(|fi| {
@@ -1067,8 +1102,9 @@ impl PiccoApp {
                         && in_place
                         && (self.show_hidden || !f.meta.hidden)
                         && (!starred || f.meta.star)
-                        && (!self.videos_only || f.kind == picco_core::media::MediaKind::Video);
-                    let matches = query.is_empty() || matches_query(folder, f, query);
+                        && (!self.videos_only || f.kind == picco_core::media::MediaKind::Video)
+                        && self.colors.matches(f, colors);
+                    let matches = words.is_empty() || matches_query(folder, f, words);
                     let kept = keep == Some((fi, i)) && in_album && in_month && in_place;
                     (visible && matches || kept).then_some((fi, i))
                 })
@@ -2027,6 +2063,10 @@ impl PiccoApp {
                 ui.label(egui::RichText::new(icons::GRID).font(icons::font(14.0)).color(p.text_faint));
                 ui.add_space(4.0);
                 self.show_switch(ui, &p);
+                if self.colors.button(ui) {
+                    self.selection.clear();
+                    self.current = None;
+                }
                 // The search sits in the middle of the room left.
                 let width = ui.available_width().min(460.0);
                 ui.add_space((ui.available_width() - width) / 2.0);
@@ -3109,7 +3149,9 @@ impl PiccoApp {
             };
             if parts.iter().all(|(_, refs, missing)| refs.is_empty() && missing.is_empty()) {
                 ui.centered_and_justified(|ui| {
-                    ui.label(if self.search.trim().is_empty() {
+                    ui.label(if self.colors.progress().is_some() {
+                        tr!("Looking at the colors of the photos…")
+                    } else if self.search.trim().is_empty() {
                         tr!("Nothing to show here.")
                     } else {
                         tr!("No matches. Maybe it was a dream?")
@@ -4516,6 +4558,11 @@ impl PiccoApp {
         self.reverse
     }
 
+    /// Whether the colors of all photos were looked at.
+    pub fn colors_known(&self) -> bool {
+        self.colors.progress().is_none()
+    }
+
     pub fn set_search(&mut self, text: &str) {
         self.search = text.to_owned();
     }
@@ -4796,6 +4843,7 @@ impl PiccoApp {
 impl eframe::App for PiccoApp {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll_scan();
+        self.look_at_colors(ctx);
         self.take_asked(ctx);
         self.poll_export();
         self.poll_duplicates();
@@ -4825,6 +4873,10 @@ impl eframe::App for PiccoApp {
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
             let found = self.scan_found.load(std::sync::atomic::Ordering::Relaxed);
             tr!("{status}  ({n} found so far)", status = self.scan_note, n = found)
+        });
+        let busy = busy.or_else(|| {
+            let (done, total) = self.colors.progress()?;
+            Some(tr!("Looking at the colors of the photos… {done} of {total}", done = done, total = total))
         });
         self.toasts.show(ui.ctx(), ui.ctx().content_rect(), self.selection_bar_rect, busy.as_deref());
     }

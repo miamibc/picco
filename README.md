@@ -259,7 +259,13 @@ tests), `make testdata` (a test library in `testdata/library`, see
   swatches that show while the mouse moves, change it to white or to the photo's
   average color (also in **Options**).
 - **Search** (the field at the top, **Ctrl+F**) looks through the whole
-  library: file and folder names, captions, keywords.
+  library: file and folder names, captions, keywords. `color:red` finds photos
+  with red in them, as in Picasa; the colors are red, orange, yellow, green,
+  blue, purple, pink, white, gray and black, and other words can go along:
+  `color:blue boat`.
+- **The palette** next to the search leaves only photos of the color you pick in
+  the gallery, album or whatever is shown. The first time, Picco looks at the
+  photos in the background, so they come in one by one.
 - What a command did (and what went wrong) floats up in the bottom right
   corner for a few seconds; errors stay longer. While Picco looks for photos,
   a note with a spinner there shows how many have been found so far. The

@@ -6,6 +6,7 @@ mod app;
 mod backdrop;
 mod cli;
 mod collage_view;
+mod color_filter;
 mod effect_previews;
 mod export_view;
 mod filmstrip;

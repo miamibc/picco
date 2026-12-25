@@ -3314,6 +3314,50 @@ fn exports_the_whole_gallery_numbered() {
     assert_eq!(settings.get("export_numbers").map(String::as_str), Some("true"));
 }
 
+/// Red, green and blue photos: one color next to the search, or typed.
+#[test]
+fn finds_photos_by_color() {
+    let fixture = Fixture::new("colors");
+    let mut harness = harness(&fixture.dir);
+    wait_until(&mut harness, "the folder scan", |app| app.folder_count() == 1);
+    harness.get_by_label("Photos of one color").click();
+    harness.run_steps(3);
+    screenshot(&mut harness, "colors-menu");
+    harness.get_by_label("green").click();
+    harness.run_steps(2);
+    wait_until(&mut harness, "the colors", |app| app.colors_known());
+    harness.run_steps(2);
+    assert!(harness.query_by_label("a.png").is_none() && harness.query_by_label("b.png").is_some());
+
+    // Back to all of them, then a color and a name in the search.
+    harness.get_by_label("Photos of one color").click();
+    harness.run_steps(3);
+    harness.get_by_label("Any color").click();
+    harness.run_steps(3);
+    assert!(harness.query_by_label("a.png").is_some());
+    harness.state_mut().set_search("color:blue c.p");
+    harness.run_steps(2);
+    wait_until(&mut harness, "the colors", |app| app.colors_known());
+    harness.run_steps(2);
+    assert!(harness.query_by_label("c.png").is_some() && harness.query_by_label("b.png").is_none());
+    harness.state_mut().set_search("color:blue b.p");
+    harness.run_steps(2);
+    assert!(harness.query_by_label("c.png").is_none() && harness.query_by_label("b.png").is_none());
+
+    // The interface's own words do, too.
+    struct English;
+    impl Drop for English {
+        fn drop(&mut self) {
+            crate::i18n::set_language(Some("en"));
+        }
+    }
+    let _english = English;
+    crate::i18n::set_language(Some("ru"));
+    harness.state_mut().set_search("цвет:синий");
+    harness.run_steps(2);
+    assert!(harness.query_by_label("c.png").is_some() && harness.query_by_label("b.png").is_none());
+}
+
 #[test]
 fn photo_tray_is_hidden_until_shown() {
     let fixture = Fixture::new("tray-hidden");
