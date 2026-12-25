@@ -341,7 +341,9 @@ the right is the editing panel (its **✕** closes it, as Back to Viewer does) w
 - **Basic**, tiles two in a row: Crop (a frame you draw, move and pull by its edges and
   corners; the proportions of Picasa 3 — print sizes, 4:3, 16:10, 16:9, 5:3, as
   shot, as the screen — and the last one picked stays for the next photo),
-  Straighten (level the horizon), I'm Feeling Lucky, Auto Contrast, Auto Color.
+  Straighten (level the horizon), I'm Feeling Lucky, Auto Contrast, Auto Color,
+  Red Eye (drag a frame around each eye; the file stays as it is, and Picasa does
+  not show this edit).
 - **Tuning**: the photo's levels in red, green and blue, then fill light,
   highlights, shadows and color temperature, each slider with its number, and
   **Reset Sliders**.

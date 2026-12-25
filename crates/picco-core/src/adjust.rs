@@ -8,6 +8,7 @@
 use crate::effects;
 use crate::filters::Filter;
 use crate::ops::Img;
+use crate::rect64::Rect64;
 use image::{DynamicImage, RgbaImage};
 use rayon::prelude::*;
 
@@ -24,12 +25,29 @@ pub const MAX_TILT_DEGREES: f32 = 12.0;
 /// pixels do not cancel the stretch.
 const AUTO_CLIP: f32 = 0.005;
 
+/// Picco's own red-eye edit: `picco_redeye=1,<rect64>,<rect64>…`, a frame
+/// around each eye. Picasa's `redeye=1;` has no frames: Picasa draws over the
+/// file itself and only notes that it did.
+pub const RED_EYE: &str = "picco_redeye";
+
+/// Edits that are in the file's pixels already: there is nothing to draw.
+pub fn is_baked(id: &str) -> bool {
+    id == "redeye"
+}
+
+/// The red-eye edit for the framed eyes.
+pub fn red_eye(eyes: &[Rect64]) -> Filter {
+    let flag = std::iter::once("1".to_owned());
+    Filter::new(RED_EYE, flag.chain(eyes.iter().map(Rect64::to_string)).collect())
+}
+
 /// Whether Picco knows how to render this filter id.
 pub fn is_supported(id: &str) -> bool {
     effects::spec(id).is_some_and(|s| s.id != "ReanimatedEyeColor")
         || matches!(
             id,
             "crop64"
+                | RED_EYE
                 | "finetune"
                 | "finetune2"
                 | "fill"
@@ -56,6 +74,7 @@ pub fn apply(img: DynamicImage, filter: &Filter, scale: f32) -> DynamicImage {
     let value = |i: usize, default: f32| filter.float(i).unwrap_or(default);
     match filter.id.as_str() {
         "crop64" => crop(img, filter),
+        RED_EYE => without_red_eyes(img, filter),
         "finetune" | "finetune2" => {
             let neutral = filter.color(3).filter(|&c| c & 0x00ff_ffff != 0);
             map_pixels(img, tuning(value(0, 0.0), value(1, 0.0), value(2, 0.0), value(4, 0.0), neutral))
@@ -104,6 +123,33 @@ fn crop(img: DynamicImage, filter: &Filter) -> DynamicImage {
         return img;
     }
     img.crop_imm(x, y, cw, ch)
+}
+
+/// Takes the red out of the framed eyes: where red is far above green and
+/// blue it comes down to their mean, as Picasa does. Skin is only a little
+/// redder than it is green, and glints are white, so both stay.
+fn without_red_eyes(img: DynamicImage, filter: &Filter) -> DynamicImage {
+    let mut rgba = img.into_rgba8();
+    let (w, h) = (rgba.width() as f32, rgba.height() as f32);
+    let step = |v: f32, from: f32, to: f32| {
+        let t = ((v - from) / (to - from)).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    };
+    for rect in filter.values().iter().filter_map(|v| v.parse::<Rect64>().ok()) {
+        let [left, top, right, bottom] = rect.to_unit();
+        let across = (left * w).floor() as u32..((right * w).ceil() as u32).min(rgba.width());
+        for y in (top * h).floor() as u32..((bottom * h).ceil() as u32).min(rgba.height()) {
+            for x in across.clone() {
+                let p = &mut rgba.get_pixel_mut(x, y).0;
+                let [r, g, b] = [p[0], p[1], p[2]].map(f32::from);
+                let calm = (g + b) / 2.0;
+                // The second part leaves the noise of dark pixels alone.
+                let red = step(r / calm.max(1.0), 1.45, 1.9) * step(r - calm, 8.0, 24.0);
+                p[0] = (r + (calm - r) * red).round() as u8;
+            }
+        }
+    }
+    DynamicImage::ImageRgba8(rgba)
 }
 
 fn luma(r: f32, g: f32, b: f32) -> f32 {
@@ -320,6 +366,21 @@ mod tests {
     fn pixel(img: &DynamicImage) -> [u8; 3] {
         let p = img.to_rgba8().get_pixel(0, 0).0;
         [p[0], p[1], p[2]]
+    }
+
+    #[test]
+    fn red_eyes_lose_their_red_in_the_frame_only() {
+        let (eye, skin, glint) = ([208, 61, 60, 255], [205, 150, 130, 255], [250, 245, 240, 255]);
+        let mut img = RgbaImage::from_pixel(10, 10, image::Rgba(eye));
+        img.put_pixel(1, 1, image::Rgba(skin));
+        img.put_pixel(2, 2, image::Rgba(glint));
+        let filter = red_eye(&[Rect64::from_unit([0.0, 0.0, 0.5, 0.5])]);
+        assert!(is_supported(&filter.id) && filter.enabled());
+        let out = apply(img.into(), &filter, 1.0).to_rgba8();
+        // Picasa made (62, 59, 59) of it.
+        assert_eq!(out.get_pixel(3, 3).0, [61, 61, 60, 255]);
+        assert_eq!((out.get_pixel(1, 1).0, out.get_pixel(2, 2).0), (skin, glint));
+        assert_eq!(out.get_pixel(7, 7).0, eye, "outside the frame");
     }
 
     #[test]

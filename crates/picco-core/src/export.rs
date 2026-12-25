@@ -118,7 +118,9 @@ pub struct ExportOptions {
 /// Whether a file has edits that saving would bake into its pixels.
 pub fn has_edits(meta: &PhotoMeta) -> bool {
     !meta.rotate.is_multiple_of(4)
-        || meta.filters.0.iter().any(|f| f.enabled() && !matches!(f.id.as_str(), "moviestart" | "movieend"))
+        || meta.filters.0.iter().any(|f| {
+            f.enabled() && !crate::adjust::is_baked(&f.id) && !matches!(f.id.as_str(), "moviestart" | "movieend")
+        })
 }
 
 /// Renders the photo with its edits at full size.

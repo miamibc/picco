@@ -2229,6 +2229,56 @@ fn crop_tool_drag_on_rotated_photo_and_straighten() {
 }
 
 #[test]
+fn red_eye_tool_frames_an_eye_on_a_rotated_photo() {
+    let fixture = Fixture::new("red-eye");
+    // Picasa has been here: its own fix is in the pixels and only listed.
+    std::fs::write(fixture.dir.join(".picasa.ini"), "[a.png]\r\nfilters=redeye=1;\r\n").unwrap();
+    let mut harness = harness(&fixture.dir);
+    wait_until(&mut harness, "the folder scan", |app| app.folder_count() == 1);
+    harness.get_by_label("a.png").click();
+    harness.step();
+    harness.key_press(Key::Enter);
+    harness.state_mut().open_edit_panel();
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::R);
+    harness.step();
+    wait_until(&mut harness, "the rotated photo", |app| app.viewer_loaded());
+    harness.get_by_label("Applied: Red Eye");
+    harness.get_by_label("Red Eye").click();
+    harness.run_steps(4);
+    let photo = harness.get_by_label("Photo").rect();
+    let drag = |harness: &mut Harness<'_, PiccoApp>, from: egui::Pos2, to: egui::Pos2| {
+        harness.drag_at(from);
+        harness.step();
+        harness.hover_at(from.lerp(to, 0.8));
+        harness.step();
+        harness.hover_at(to);
+        harness.step();
+        harness.drop_at(to);
+        harness.step();
+    };
+    // The top left quarter as shown, and a second frame, taken away again.
+    drag(&mut harness, photo.min + egui::vec2(1.0, 1.0), photo.center());
+    let other = photo.lerp_inside(egui::vec2(0.7, 0.7));
+    drag(&mut harness, other, other + egui::vec2(30.0, 30.0));
+    assert_eq!(harness.state().tool_state(), "red eye 2");
+    harness.drag_at(other + egui::vec2(15.0, 15.0));
+    harness.step();
+    harness.drop_at(other + egui::vec2(15.0, 15.0));
+    harness.step();
+    assert_eq!(harness.state().tool_state(), "red eye 1");
+    harness.run_steps(10);
+    screenshot(&mut harness, "red-eye");
+    harness.get_by_label("Apply").click();
+    harness.step();
+    let ini = fixture.ini();
+    let edit = ini.split("redeye=1;picco_redeye=1,").nth(1).and_then(|t| t.split(';').next()).expect("the edit");
+    let [left, top, right, bottom] = edit.parse::<picco_core::rect64::Rect64>().unwrap().to_unit();
+    // Shown at the top left, it is the bottom left of the photo itself.
+    let near = |a: f32, b: f32| (a - b).abs() < 0.03;
+    assert!(near(left, 0.0) && near(top, 0.5) && near(right, 0.5) && near(bottom, 1.0), "{ini}");
+}
+
+#[test]
 fn effect_tool_places_center_on_rotated_photo() {
     let fixture = Fixture::new("effect");
     let mut harness = harness(&fixture.dir);

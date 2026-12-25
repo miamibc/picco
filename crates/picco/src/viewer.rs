@@ -10,7 +10,7 @@ use crate::icons;
 use crate::info;
 use crate::player::{Player, PlayerAction};
 use crate::star;
-use crate::tools::{self, CropTool, Tool, ToolAction};
+use crate::tools::{self, CropTool, RedEyeTool, Tool, ToolAction};
 use eframe::egui;
 use picco_core::adjust;
 use picco_core::effects::{self, Group};
@@ -447,6 +447,7 @@ impl Viewer {
                     Some((_, Tool::Straighten { amount })) => {
                         (*amount != 0.0).then(|| ToolAction::Apply(tools::straighten_filter(*amount)))
                     }
+                    Some((_, Tool::RedEye(tool))) => tool.filter().map(ToolAction::Apply),
                     Some((_, Tool::Effect { spec, params, .. })) => {
                         Some(ToolAction::Apply(effects::to_filter(spec, params)))
                     }
@@ -1030,6 +1031,7 @@ impl Viewer {
                 Some(action)
             }
             Some((_, Tool::Straighten { amount })) => Some(tools::straighten_controls(ui, amount)),
+            Some((_, Tool::RedEye(tool))) => Some(tool.controls(ui)),
             Some((_, Tool::Effect { spec, params, .. })) => Some(tools::effect_controls(ui, spec, params)),
             None => None,
         };
@@ -1095,6 +1097,7 @@ impl Viewer {
                 (icons::LUCKY, tr!("I'm Feeling Lucky"), "enhance"),
                 (icons::CONTRAST, tr!("Auto Contrast"), "autolight"),
                 (icons::PALETTE, tr!("Auto Color"), "autocolor"),
+                (icons::EYE, tr!("Red Eye"), ""),
             ];
             let width = (ui.available_width() - 8.0) / 2.0;
             for pair in tiles.chunks(2) {
@@ -1112,6 +1115,10 @@ impl Viewer {
                             icons::STRAIGHTEN => {
                                 self.draft = None;
                                 self.tool = Some((file.path.clone(), Tool::Straighten { amount: 0.0 }));
+                            }
+                            icons::EYE => {
+                                self.draft = None;
+                                self.tool = Some((file.path.clone(), Tool::RedEye(RedEyeTool::default())));
                             }
                             _ => {
                                 stack.0.push(Filter::effect(id, []));
@@ -1241,9 +1248,9 @@ impl Viewer {
         ui.add_space(10.0);
         let count = stack.0.len();
         let not_edits = |f: &&Filter| matches!(f.id.as_str(), "moviestart" | "movieend");
-        let hidden = stack.0.iter().filter(|f| !adjust::is_supported(&f.id) && !not_edits(f)).count();
-        let names: Vec<String> =
-            stack.0.iter().filter(|f| adjust::is_supported(&f.id)).map(|f| edit_name(&f.id)).collect();
+        let known = |f: &&Filter| adjust::is_supported(&f.id) || adjust::is_baked(&f.id);
+        let hidden = stack.0.iter().filter(|f| !known(f) && !not_edits(f)).count();
+        let names: Vec<String> = stack.0.iter().filter(known).map(|f| edit_name(&f.id)).collect();
         let mut history = None;
         ui.horizontal(|ui| {
             let title = egui::RichText::new(tr!("Applied").to_uppercase())
@@ -1310,6 +1317,7 @@ impl Viewer {
             Some((_, Tool::Straighten { amount })) if *amount != 0.0 => {
                 meta.filters.0.push(tools::straighten_filter(*amount));
             }
+            Some((_, Tool::RedEye(tool))) => meta.filters.0.extend(tool.filter()),
             Some((_, Tool::Effect { spec, params, .. })) => meta.filters.0.push(effects::to_filter(spec, params)),
             _ => {}
         }
@@ -1480,6 +1488,7 @@ impl Viewer {
                     crop.paint(ui.painter(), rect);
                 }
                 Some((_, Tool::Straighten { .. })) => tools::paint_grid(ui.painter(), rect),
+                Some((_, Tool::RedEye(tool))) => tool.interact(ui.painter(), &response, rect, meta.rotate),
                 Some((_, Tool::Effect { spec, params, grab })) => {
                     // Screen pixels per pixel of the photo.
                     let per_px = rect.width() / (size.x / base_scale);
@@ -1887,6 +1896,7 @@ impl Viewer {
         match &self.tool {
             Some((_, Tool::Crop(crop))) => format!("crop {:?}", crop.rect),
             Some((_, Tool::Straighten { amount })) => format!("straighten {amount}"),
+            Some((_, Tool::RedEye(tool))) => format!("red eye {}", tool.eyes.len()),
             Some((_, Tool::Effect { spec, params, .. })) => format!("effect {} {params:?}", spec.id),
             None => "none".into(),
         }
@@ -2198,6 +2208,7 @@ fn edit_name(id: &str) -> String {
     let name = match id {
         "crop64" => tr!("Crop"),
         "tilt" => tr!("Straighten"),
+        "redeye" | adjust::RED_EYE => tr!("Red Eye"),
         "enhance" => tr!("I'm Feeling Lucky"),
         "autolight" | "autocontrast" => tr!("Auto Contrast"),
         "autocolor" => tr!("Auto Color"),
