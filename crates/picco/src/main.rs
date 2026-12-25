@@ -3,6 +3,7 @@
 #[macro_use]
 mod i18n;
 mod app;
+mod backdrop;
 mod collage_view;
 mod effect_previews;
 mod filmstrip;

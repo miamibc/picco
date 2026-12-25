@@ -1,3 +1,4 @@
+use crate::backdrop::Backdrop;
 use crate::collage_view::{CollageAction, CollageView};
 use crate::filmstrip;
 use crate::folder_manager::{FolderManager, FolderManagerAction};
@@ -539,6 +540,7 @@ impl PiccoApp {
         set("slide_seconds", self.slide_seconds.to_string());
         let (zoom_mode, zoom) = self.viewer.zoom_setting();
         set("zoom_mode", zoom_mode.into());
+        set("backdrop", self.viewer.backdrop.key().into());
         set("zoom", zoom.map(|z| z.to_string()).unwrap_or_default());
         let (aspect, portrait) = self.viewer.crop_setting();
         set("crop_aspect", aspect.into());
@@ -621,6 +623,7 @@ impl PiccoApp {
             .map_or(crate::slideshow::DEFAULT_SECONDS, |s| s.clamp(1.0, 60.0));
         let zoom = get("zoom").and_then(|v| v.parse::<f32>().ok());
         self.viewer.set_zoom_setting(get("zoom_mode").unwrap_or("fit"), zoom);
+        self.viewer.backdrop = get("backdrop").and_then(Backdrop::from_key).unwrap_or_default();
         self.viewer.set_crop_setting(get("crop_aspect").unwrap_or_default(), flag("crop_portrait", false));
     }
 
@@ -3926,6 +3929,7 @@ impl PiccoApp {
         if self.show_options {
             let mut open = true;
             dialog_window(ctx, tr!("Options")).open(&mut open).show_dialog(ctx, |ui| {
+                let backdrop = self.viewer.backdrop;
                 let was = (self.theme, self.accent, self.animations, self.language.clone(), self.ask_before_trash);
                 ui.heading(tr!("Look"));
                 ui.horizontal(|ui| {
@@ -3937,7 +3941,16 @@ impl PiccoApp {
                         self.apply_theme(ctx);
                     }
                 });
-                ui.label(egui::RichText::new(tr!("Photos keep their dark backdrop either way.")).weak());
+                ui.horizontal(|ui| {
+                    ui.label(tr!("Behind a full-screen photo"));
+                    let name = |backdrop: Backdrop| crate::i18n::tr(backdrop.label());
+                    let chosen = &mut self.viewer.backdrop;
+                    egui::ComboBox::from_id_salt("backdrop").selected_text(name(*chosen)).show_ui(ui, |ui| {
+                        for backdrop in Backdrop::ALL {
+                            ui.selectable_value(chosen, backdrop, name(backdrop));
+                        }
+                    });
+                });
                 ui.horizontal(|ui| {
                     ui.label(tr!("Accent color"));
                     if crate::theme::accent_picker(ui, &mut self.accent) {
@@ -3972,7 +3985,9 @@ impl PiccoApp {
                 ui.heading(tr!("Files"));
                 ui.checkbox(&mut self.ask_before_trash, tr!("Ask before moving photos to the trash"));
                 // Settings keep at once; the status says so (in the new language).
-                if (self.theme, self.accent, self.animations, self.language.clone(), self.ask_before_trash) != was {
+                if (self.theme, self.accent, self.animations, self.language.clone(), self.ask_before_trash) != was
+                    || self.viewer.backdrop != backdrop
+                {
                     const SAID: [&str; 3] = [
                         tr_mark!("Settings saved and written down. All in order!"),
                         tr_mark!("Noted. Picco won't forget."),
@@ -4349,6 +4364,10 @@ impl PiccoApp {
         self.viewer.showing_original()
     }
 
+    pub fn backdrop(&self) -> Backdrop {
+        self.viewer.backdrop
+    }
+
     pub fn is_full_screen(&self) -> bool {
         self.viewer.is_full_screen()
     }
@@ -4669,6 +4688,7 @@ const SHORTCUTS: &[(&str, &[(&str, &str)])] = &[
             (tr_mark!("Ctrl+wheel, pinch"), tr_mark!("Zoom")),
             (tr_mark!("Double-click, Esc"), tr_mark!("Back to the library")),
             ("F, F11", tr_mark!("Full screen")),
+            ("B", tr_mark!("Backdrop in full screen: black, white, the photo's average color")),
             ("Ctrl+Z / Ctrl+Y", tr_mark!("Undo / redo an edit")),
             (tr_mark!("\\ (hold)"), tr_mark!("Show the original")),
         ],

@@ -3,6 +3,7 @@
 //! The photo is decoded once into a working copy; edits are then rendered
 //! from that copy in the background, so slider changes preview quickly.
 
+use crate::backdrop::Backdrop;
 use crate::effect_previews::{self, EffectPreviews};
 use crate::grid;
 use crate::icons;
@@ -253,6 +254,10 @@ pub struct Viewer {
     show_original: bool,
     /// Full-screen viewing: just the photo, no panels.
     full_screen: bool,
+    /// What is behind the photo in full screen.
+    pub backdrop: Backdrop,
+    /// The average colour of the picture on screen, and of which one.
+    average: Option<(RenderKey, egui::Color32)>,
     /// Edits taken off by Undo, newest last, for Redo. Any other edit
     /// clears them, as in every editor.
     redo: Vec<Filter>,
@@ -485,7 +490,10 @@ impl Viewer {
         }
         ui.input(|i| {
             let f = i.key_pressed(egui::Key::F) && i.modifiers.is_none();
-            if f || i.key_pressed(egui::Key::F11) || (self.full_screen && i.key_pressed(egui::Key::Escape)) {
+            if self.full_screen && i.key_pressed(egui::Key::B) && i.modifiers.is_none() {
+                self.backdrop = self.backdrop.next();
+                None
+            } else if f || i.key_pressed(egui::Key::F11) || (self.full_screen && i.key_pressed(egui::Key::Escape)) {
                 Some(ViewerAction::FullScreen(!self.full_screen))
             } else if i.key_pressed(egui::Key::Escape) {
                 Some(ViewerAction::Close)
@@ -1330,7 +1338,17 @@ impl Viewer {
         let background = ui.interact(area, ui.scope_id().with("backdrop"), egui::Sense::click());
         let mut double_clicked = false;
         let mut action = None;
-        ui.painter().rect_filled(stage, 0.0, crate::theme::palette(ui).stage);
+        let backdrop = if self.full_screen {
+            let average = self.average_color(meta);
+            crate::backdrop::swatches(ui, stage, &mut self.backdrop, average);
+            let color = self.backdrop.color(average);
+            // Words on it, such as why a photo does not open.
+            ui.visuals_mut().override_text_color = Some(crate::backdrop::text_on(color));
+            color
+        } else {
+            crate::theme::palette(ui).stage
+        };
+        ui.painter().rect_filled(stage, 0.0, backdrop);
         // The spin ends once it has turned all the way and the turned
         // picture is here (or, should it never come, a while later).
         let now = ui.input(|i| i.time);
@@ -1493,6 +1511,21 @@ impl Viewer {
             return Some(ViewerAction::Close);
         }
         action
+    }
+
+    /// The average colour of the photo on screen with its edits; while it
+    /// loads, that of the photo before, so the backdrop does not blink.
+    fn average_color(&mut self, meta: &PhotoMeta) -> egui::Color32 {
+        if let (Some((key, _)), Some((path, base, scale))) = (&self.texture, &self.base)
+            && &key.0 == path
+            && self.average.as_ref().is_none_or(|(made, _)| made != key)
+        {
+            let small = base.thumbnail(256, 256);
+            let scale = scale * small.width() as f32 / base.width().max(1) as f32;
+            let color = crate::backdrop::average(&render::apply_edits_scaled(small, meta, scale));
+            self.average = Some((key.clone(), color));
+        }
+        self.average.as_ref().map_or(egui::Color32::BLACK, |(_, color)| *color)
     }
 
     /// The round Previous and Next buttons at the sides of `stage`; none

@@ -826,6 +826,13 @@ fn home_end_and_full_screen_in_viewer() {
     wait_until(&mut harness, "the first photo", |app| app.viewer_loaded());
     harness.get_by_label("Photo");
     screenshot(&mut harness, "full-screen");
+    // B goes through the backdrops: black, white, the photo's own colour.
+    use crate::backdrop::Backdrop;
+    for backdrop in [Backdrop::White, Backdrop::Photo, Backdrop::Black] {
+        harness.key_press(Key::B);
+        harness.step();
+        assert_eq!(harness.state().backdrop(), backdrop);
+    }
     harness.key_press(Key::ArrowRight);
     harness.step();
     assert_eq!(harness.state().selected_file(), Some(1), "arrows still work");
@@ -3168,7 +3175,8 @@ fn options_switch_animations_and_language() {
     assert_eq!(settings.get("language").map(String::as_str), Some("auto"));
 
     // Another language speaks at once, and is remembered.
-    harness.get_by_role(egui::accesskit::Role::ComboBox).click();
+    // The backdrop's list comes first, then the languages.
+    harness.get_all_by_role(egui::accesskit::Role::ComboBox).last().unwrap().click();
     harness.step();
     harness.step();
     harness.get_by_label("Русский").click();

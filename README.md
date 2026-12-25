@@ -255,7 +255,9 @@ tests), `make testdata` (a test library in `testdata/library`, see
   edits back one by one. A new edit clears the Redo history.
 - **Home/End** — the first and the last photo. **F** or **F11** (or the full-screen button) —
   full screen: only the photo, no menu or panels; arrows, wheel and zoom work,
-  **Esc**, **F** or **F11** leaves.
+  **Esc**, **F** or **F11** leaves. Behind the photo is black; **B**, or the
+  swatches that show while the mouse moves, change it to white or to the photo's
+  average color (also in **Options**).
 - **Search** (the field at the top, **Ctrl+F**) looks through the whole
   library: file and folder names, captions, keywords.
 - What a command did (and what went wrong) floats up in the bottom right
@@ -438,6 +440,7 @@ The full list is also in the program itself: **Help → Keyboard Shortcuts**
 | Photo | Ctrl+Z / Ctrl+Y | undo / redo an edit |
 | Photo | \\ (hold) | show the original |
 | Photo | F, F11 | full screen |
+| Full screen | B | backdrop: black, white, the photo's average color |
 
 ## Appearance and language
 
