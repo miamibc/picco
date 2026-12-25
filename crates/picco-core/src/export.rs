@@ -15,6 +15,9 @@ use std::path::{Path, PathBuf};
 /// Where Picasa keeps originals of photos saved with edits.
 pub const ORIGINALS_DIR: &str = ".picasaoriginals";
 
+/// Where Picasa 2 kept them.
+const OLD_ORIGINALS_DIR: &str = "Originals";
+
 /// JPEG quality, by the names Picasa has for it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Quality {
@@ -267,11 +270,10 @@ pub fn save_in_place(folder: &mut Folder, index: usize) -> io::Result<()> {
         return Ok(());
     }
     let rendered = render_full(&file)?;
-    let originals = folder.path.join(ORIGINALS_DIR);
+    let originals = originals_of(&folder.path, &file.name()).unwrap_or_else(|| folder.path.join(ORIGINALS_DIR));
     std::fs::create_dir_all(&originals)?;
     let backup = originals.join(file.name());
-    let backup_ini_path = originals.join(ini::FILE_NAME);
-    let mut backup_ini = PicasaIni::load(&backup_ini_path).unwrap_or_default();
+    let (backup_ini_path, mut backup_ini) = originals_ini(&originals);
     if !backup.exists() {
         std::fs::copy(&file.path, &backup)?;
     }
@@ -302,34 +304,80 @@ pub fn save_in_place(folder: &mut Folder, index: usize) -> io::Result<()> {
     folder.save_meta(index)
 }
 
-/// Whether a saved original exists for this file.
-pub fn has_backup(folder: &Folder, index: usize) -> bool {
-    folder.path.join(ORIGINALS_DIR).join(folder.files[index].name()).is_file()
+/// The folder in `folder` where the original of the photo `name` is kept:
+/// `.picasaoriginals`, or `Originals`, as Picasa 2 had it. People name folders
+/// of their own like that, so there the photo must be in Picasa's list, too.
+fn originals_of(folder: &Path, name: &str) -> Option<PathBuf> {
+    let hidden = folder.join(ORIGINALS_DIR);
+    if hidden.join(name).is_file() {
+        return Some(hidden);
+    }
+    let old = std::fs::read_dir(folder)
+        .ok()?
+        .flatten()
+        .find(|entry| entry.file_name().eq_ignore_ascii_case(OLD_ORIGINALS_DIR) && entry.path().join(name).is_file())?;
+    let (_, ini) = PicasaIni::load_for_folder(&old.path()).ok()??;
+    ini.section(name).is_some().then(|| old.path())
 }
 
-/// Restores the original from `.picasaoriginals/`, together with the edits
-/// that were baked in, so they show again as editable.
+/// The INI file of a folder of originals and what is in it.
+fn originals_ini(originals: &Path) -> (PathBuf, PicasaIni) {
+    let found = PicasaIni::load_for_folder(originals).ok().flatten();
+    found.unwrap_or_else(|| (originals.join(ini::FILE_NAME), PicasaIni::default()))
+}
+
+/// Takes a photo off the list of originals, once its original is gone from
+/// there; the folder goes with the last one.
+fn forget_original(originals: &Path, name: &str) -> io::Result<()> {
+    let (path, mut ini) = originals_ini(originals);
+    ini.sections.retain(|s| s.name != name);
+    if !ini.sections.is_empty() {
+        return ini.save(&path);
+    }
+    let _ = std::fs::remove_file(path);
+    let _ = std::fs::remove_dir(originals);
+    Ok(())
+}
+
+/// Takes the saved original along, with its edits, when a photo gets a new
+/// name or folder. A photo without one is fine.
+pub(crate) fn move_original(from: (&Path, &str), to: (&Path, &str)) -> io::Result<()> {
+    let Some(originals) = originals_of(from.0, from.1) else { return Ok(()) };
+    let target = to.0.join(originals.file_name().unwrap_or(ORIGINALS_DIR.as_ref()));
+    std::fs::create_dir_all(&target)?;
+    crate::fileops::move_path(&originals.join(from.1), &target.join(to.1))?;
+    let (_, ini) = originals_ini(&originals);
+    if let Some(mut section) = ini.section(from.1).cloned() {
+        section.name = to.1.to_owned();
+        let (path, mut ini) = originals_ini(&target);
+        ini.sections.retain(|s| s.name != to.1);
+        ini.sections.push(section);
+        ini.save(&path)?;
+    }
+    forget_original(&originals, from.1)
+}
+
+/// Whether a saved original exists for this file.
+pub fn has_backup(folder: &Folder, index: usize) -> bool {
+    originals_of(&folder.path, &folder.files[index].name()).is_some()
+}
+
+/// Brings back the saved original, together with the edits that were baked
+/// in, so they show again as editable.
 pub fn revert(folder: &mut Folder, index: usize) -> io::Result<()> {
     let name = folder.files[index].name();
-    let originals = folder.path.join(ORIGINALS_DIR);
-    let backup = originals.join(&name);
-    if !backup.is_file() {
+    let Some(originals) = originals_of(&folder.path, &name) else {
         return Err(io::Error::new(io::ErrorKind::NotFound, "no saved original"));
-    }
-    let backup_ini_path = originals.join(ini::FILE_NAME);
-    let mut backup_ini = PicasaIni::load(&backup_ini_path).unwrap_or_default();
-    let saved = backup_ini.section(&name).map(PhotoMeta::from_section).unwrap_or_default();
-    std::fs::rename(&backup, &folder.files[index].path)?;
-    backup_ini.sections.retain(|s| s.name != name);
-    if backup_ini.sections.is_empty() {
-        let _ = std::fs::remove_file(&backup_ini_path);
-        let _ = std::fs::remove_dir(&originals);
-    } else {
-        backup_ini.save(&backup_ini_path)?;
-    }
+    };
+    let saved = originals_ini(&originals).1.section(&name).map(PhotoMeta::from_section).unwrap_or_default();
+    std::fs::rename(originals.join(&name), &folder.files[index].path)?;
+    forget_original(&originals, &name)?;
     let meta = &mut folder.files[index].meta;
     let mut restored = saved.filters;
     restored.0.append(&mut meta.filters.0);
+    // Picasa's red-eye fix was in the pixels that are gone, and it did not
+    // write down where the eyes are.
+    restored.0.retain(|f| !crate::adjust::is_baked(&f.id));
     meta.filters = restored;
     meta.rotate = (saved.rotate + meta.rotate) % 4;
     folder.save_meta(index)
@@ -438,6 +486,38 @@ mod tests {
         };
         assert!(bright(200..300, 180..200) > 20, "the text is in the corner");
         assert_eq!(bright(0..200, 0..170), 0, "and nowhere else");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn reverts_to_an_original_kept_by_picasa_2() {
+        let dir = temp_dir("originals");
+        let old = dir.join("Originals");
+        std::fs::create_dir_all(&old).unwrap();
+        for name in ["a.jpg", "b.jpg", "mine.jpg"] {
+            camera_jpeg(&dir.join(name));
+            std::fs::write(old.join(name), name).unwrap();
+        }
+        let ini = "[a.jpg]\r\nfilters=redeye=1;fill=1,0.4;\r\n[b.jpg]\r\nfilters=redeye=1;bw=1;\r\n";
+        std::fs::write(dir.join("Picasa.ini"), ini).unwrap();
+        let ini = "[a.jpg]\r\nfilters=unsharp=1;redeye=1;\r\nwidth=40\r\n[b.jpg]\r\nfilters=redeye=1;\r\n";
+        std::fs::write(old.join("Picasa.ini"), ini).unwrap();
+        let mut folder = library::scan(&dir).remove(0);
+        // A copy Picasa knows nothing of is somebody's own.
+        assert!(has_backup(&folder, 0) && has_backup(&folder, 1) && !has_backup(&folder, 2));
+
+        revert(&mut folder, 0).unwrap();
+        assert_eq!(std::fs::read(dir.join("a.jpg")).unwrap(), b"a.jpg");
+        assert_eq!(folder.files[0].meta.filters.to_string(), "unsharp=1;fill=1,0.4;", "the eyes are red again");
+
+        // A new name takes the original along; saving once more keeps it.
+        crate::fileops::rename(&mut folder, 1, "c.jpg").unwrap();
+        save_in_place(&mut folder, 1).unwrap();
+        assert!(!dir.join(ORIGINALS_DIR).exists());
+        revert(&mut folder, 1).unwrap();
+        assert_eq!(std::fs::read(dir.join("c.jpg")).unwrap(), b"b.jpg");
+        assert_eq!(folder.files[1].meta.filters.to_string(), "bw=1;");
+        assert!(old.join("mine.jpg").is_file());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

@@ -495,7 +495,8 @@ missing, and how to report a barrier: [ACCESSIBILITY.md](ACCESSIBILITY.md).
 
 - `.picasa.ini` in every folder — stars, captions, edits (compatible with
   Picasa).
-- `.picasaoriginals/` — originals of photos saved with **Save**.
+- `.picasaoriginals/` — originals of photos saved with **Save**. **Revert** also
+  finds those Picasa 2 kept in `Originals/`.
 - `~/.config/picco/watched_folders.txt` and `excluded_folders.txt` — the
   library's folders and the ones left out of it.
 - `~/.config/picco/settings.txt` — what Picco remembers between runs: thumbnail

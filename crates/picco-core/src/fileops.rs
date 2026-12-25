@@ -2,7 +2,7 @@
 //! folder, move to trash, and handing files to the desktop (open in another
 //! program, show in folder).
 
-use crate::export::ORIGINALS_DIR;
+use crate::export;
 use crate::library::Folder;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -24,10 +24,7 @@ pub fn rename(folder: &mut Folder, index: usize, new_name: &str) -> io::Result<(
         return Err(io::Error::new(io::ErrorKind::AlreadyExists, format!("{new_name} already exists")));
     }
     std::fs::rename(&folder.files[index].path, &target)?;
-    let originals = folder.path.join(ORIGINALS_DIR);
-    if originals.join(&old_name).is_file() {
-        let _ = std::fs::rename(originals.join(&old_name), originals.join(new_name));
-    }
+    let _ = export::move_original((&folder.path, &old_name), (&folder.path, new_name));
     if let Some(section) = folder.ini.sections.iter_mut().find(|s| s.name == old_name) {
         section.name = new_name.to_owned();
     }
@@ -48,12 +45,7 @@ pub fn move_to_folder(src: &mut Folder, index: usize, dest: &mut Folder) -> io::
         return Err(io::Error::new(io::ErrorKind::AlreadyExists, format!("{name} is already there")));
     }
     move_path(&src.files[index].path, &target)?;
-    let original = src.path.join(ORIGINALS_DIR).join(&name);
-    if original.is_file() {
-        let originals = dest.path.join(ORIGINALS_DIR);
-        std::fs::create_dir_all(&originals)?;
-        let _ = move_path(&original, &originals.join(&name));
-    }
+    let _ = export::move_original((&src.path, &name), (&dest.path, &name));
     if let Some(position) = src.ini.sections.iter().position(|s| s.name == name) {
         let section = src.ini.sections.remove(position);
         for token in &src.files[index].meta.albums {
@@ -76,7 +68,7 @@ pub fn move_to_folder(src: &mut Folder, index: usize, dest: &mut Folder) -> io::
 }
 
 /// `rename`, or copy and delete when the target is on another disk.
-fn move_path(from: &Path, to: &Path) -> io::Result<()> {
+pub(crate) fn move_path(from: &Path, to: &Path) -> io::Result<()> {
     if std::fs::rename(from, to).is_ok() {
         return Ok(());
     }
@@ -316,6 +308,7 @@ pub fn reveal(path: &Path) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::export::ORIGINALS_DIR;
     use crate::library;
 
     fn temp_dir(name: &str) -> PathBuf {

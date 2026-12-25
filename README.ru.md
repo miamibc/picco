@@ -480,7 +480,8 @@ XDG: GNOME, KDE и другие) и меняется сразу, без пере
 ## Где что хранится
 
 - `.picasa.ini` в каждой папке — звёздочки, подписи, правки (совместимо с Picasa).
-- `.picasaoriginals/` — оригиналы фото, сохранённых через **Save**.
+- `.picasaoriginals/` — оригиналы фото, сохранённых через **Save**. **Revert**
+  находит и те, что Picasa 2 держала в `Originals/`.
 - `~/.config/picco/watched_folders.txt` и `excluded_folders.txt` — папки
   библиотеки и исключённые из неё.
 - `~/.config/picco/settings.txt` — что Picco помнит между запусками: размер
