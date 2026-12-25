@@ -35,7 +35,7 @@ const HOMEBREW_DIRS: &[&str] = &["/opt/homebrew/bin", "/usr/local/bin"];
 
 /// Locates an ffmpeg tool once per process: next to Picco first, then `PATH`,
 /// then (on macOS) Homebrew.
-fn locate(tool: &str) -> Option<PathBuf> {
+pub(crate) fn locate(tool: &str) -> Option<PathBuf> {
     let name = exe_name(tool);
     let beside = std::env::current_exe().ok()?.parent()?.join(&name);
     if beside.is_file() {

@@ -10,7 +10,8 @@ pub enum MediaKind {
     /// Decoded natively.
     Photo,
     /// Camera RAW and photo formats the `image` crate cannot read (AVIF, HEIC,
-    /// JPEG XL, PSD); decoded through ffmpeg for now.
+    /// JPEG XL, PSD); decoded through ffmpeg for now. Files only a format
+    /// plugin opens, too.
     RawPhoto,
     Video,
 }
@@ -41,6 +42,8 @@ impl MediaKind {
             Some(Self::RawPhoto)
         } else if VIDEO.contains(&ext) {
             Some(Self::Video)
+        } else if crate::plugins::opens(path) {
+            Some(Self::RawPhoto)
         } else {
             None
         }

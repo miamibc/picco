@@ -416,6 +416,18 @@ on the picture also pauses and plays it, and ▶ / ⏸ show when the mouse moves
   library.
 - **Tools → Options…** — theme, animations, language, size and cleanup of the
   thumbnail cache, whether ffmpeg was found. Changes are kept at once.
+- **Tools → Options… → Format plugins** — programs that open files for Picco:
+  extensions against a command. The program gets the path to the photo and
+  gives back a picture, on its standard output or in a file, so a plugin can
+  be written in any language. If LibRaw's `dcraw_emu` or `darktable-cli` is
+  installed, one button sets it up to develop RAW files in earnest instead of
+  showing the camera's own preview. In a command `{file}` stands for the photo,
+  `{out}` for a PNG file to write, `{temp}` for an empty folder. The list is kept
+  in `plugins.txt` in the settings folder:
+
+  ```text
+  cr2, nef, arw = dcraw_emu -w -Z - {file}
+  ```
 
 ## Keyboard shortcuts
 

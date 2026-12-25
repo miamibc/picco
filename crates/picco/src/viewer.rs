@@ -1765,6 +1765,15 @@ impl Viewer {
         }
     }
 
+    /// Forgets every picture made: they are to be opened another way.
+    pub fn forget_pictures(&mut self) {
+        (self.base, self.base_loading, self.rendering) = (None, None, None);
+        (self.texture, self.preview, self.error) = (None, None, None);
+        (self.detail, self.detail_job) = (None, None);
+        self.ahead.clear();
+        self.ahead_jobs.clear();
+    }
+
     /// Keeps the photo being left (or still being made) among those ahead,
     /// so going back to it is instant.
     fn keep_for_return(&mut self) {

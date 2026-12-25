@@ -3192,6 +3192,46 @@ fn options_switch_animations_and_language() {
     assert_eq!(settings.get("language").map(String::as_str), Some("ru"));
 }
 
+/// A program opens files Picco does not know, once it is set up in Options.
+#[cfg(unix)]
+#[test]
+fn a_format_plugin_brings_new_files() {
+    let fixture = Fixture::new("plugins");
+    // A picture under an extension nobody else uses.
+    std::fs::copy(fixture.dir.join("a.png"), fixture.dir.join("odd.piccotest")).unwrap();
+    let mut harness = harness(&fixture.dir);
+    wait_until(&mut harness, "the folder scan", |app| app.folder_count() == 1);
+    assert!(harness.query_by_label("odd.piccotest").is_none());
+    let steps = |harness: &mut Harness<'_, PiccoApp>| (0..3).for_each(|_| harness.step());
+    open_menu(&mut harness, "Tools");
+    steps(&mut harness);
+    harness.get_by_label("Options…").click();
+    steps(&mut harness);
+    harness.get_by_label("Set Up Programs…").click();
+    steps(&mut harness);
+    harness.get_by_label("Add").click();
+    steps(&mut harness);
+    let fields: Vec<_> = harness.get_all_by_role(egui::accesskit::Role::TextInput).collect();
+    let [.., extensions, _] = &fields[..] else { panic!("no fields") };
+    extensions.focus();
+    extensions.type_text("PiccoTest");
+    steps(&mut harness);
+    harness.get_all_by_role(egui::accesskit::Role::TextInput).last().unwrap().focus();
+    steps(&mut harness);
+    harness.get_all_by_role(egui::accesskit::Role::TextInput).last().unwrap().type_text("cat {file}");
+    steps(&mut harness);
+    screenshot(&mut harness, "format-plugins");
+    harness.get_by_label("Done").click();
+    for _ in 0..200 {
+        harness.step();
+        if harness.query_by_label("odd.piccotest").is_some() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    panic!("the new file never came");
+}
+
 #[test]
 fn photo_tray_is_hidden_until_shown() {
     let fixture = Fixture::new("tray-hidden");

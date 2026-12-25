@@ -14,6 +14,7 @@ mod info;
 mod logo;
 mod nav;
 mod player;
+mod plugins_view;
 mod single;
 mod slideshow;
 mod star;
@@ -44,6 +45,7 @@ fn main() -> eframe::Result {
 
     // The window comes back at the size it was closed at.
     let settings = picco_core::config::load_settings();
+    picco_core::plugins::set(picco_core::config::load_plugins());
     // The interface speaks the chosen language, else the system's.
     i18n::set_language(settings.get("language").map(String::as_str).filter(|l| *l != "auto"));
     let number = |key: &str, default: f32| settings.get(key).and_then(|v| v.parse::<f32>().ok()).unwrap_or(default);

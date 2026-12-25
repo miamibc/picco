@@ -22,7 +22,7 @@ const CACHE_VERSION: u32 = 3;
 
 /// Renders a thumbnail without touching the cache.
 pub fn generate(path: &Path, kind: MediaKind, meta: &PhotoMeta, max_side: u32) -> io::Result<RgbaImage> {
-    let img = render::decode(path, kind, meta)?;
+    let img = render::decode_quickly(path, kind, meta)?;
     let img = render::apply_edits(img, meta);
     Ok(img.thumbnail(max_side, max_side).to_rgba8())
 }

@@ -199,6 +199,8 @@ pub struct PiccoApp {
     folder_picker: Option<(FolderPurpose, Receiver<Option<PathBuf>>)>,
     picked_export_dir: Option<PathBuf>,
     show_options: bool,
+    /// The list of format plugins, while it is open.
+    plugins: Option<crate::plugins_view::PluginsDialog>,
     /// How many times Options said the settings are saved, to say it in
     /// turn three ways.
     settings_saved: usize,
@@ -321,6 +323,7 @@ impl PiccoApp {
             folder_picker: None,
             picked_export_dir: None,
             show_options: false,
+            plugins: None,
             settings_saved: 0,
             confirm_trash: None,
             trash_without_asking: false,
@@ -462,6 +465,18 @@ impl PiccoApp {
         self.visiting.retain(|v| v != &path);
         self.toasts.say(tr!("Adding {folder}", folder = path.display()));
         self.watch_folder(ctx, path);
+    }
+
+    /// Keeps the list of format plugins and opens the photos anew with it.
+    fn use_plugins(&mut self, ctx: &egui::Context, plugins: Vec<picco_core::plugins::Plugin>) {
+        if self.persist_settings
+            && let Err(e) = config::save_plugins(&plugins)
+        {
+            self.toasts.say(tr!("Could not save the settings: {error}", error = e));
+        }
+        picco_core::plugins::set(plugins);
+        self.viewer.forget_pictures();
+        self.rescan(ctx);
     }
 
     fn rescan(&mut self, ctx: &egui::Context) {
@@ -4020,8 +4035,34 @@ impl PiccoApp {
                     };
                     ui.label(text);
                 }
+                ui.separator();
+                ui.heading(tr!("Format plugins"));
+                ui.horizontal(|ui| {
+                    let count = picco_core::plugins::all().len();
+                    if ui.button(tr!("Set Up Programs…")).clicked() {
+                        self.plugins = Some(crate::plugins_view::PluginsDialog::open());
+                    }
+                    if count > 0 {
+                        ui.label(trn!("{n} program", "{n} programs", count));
+                    }
+                });
             });
-            self.show_options = open && !ctx.input(|i| i.key_pressed(egui::Key::Escape));
+            // Esc closes the window on top first.
+            self.show_options = open && (self.plugins.is_some() || !ctx.input(|i| i.key_pressed(egui::Key::Escape)));
+        }
+
+        if let Some(mut dialog) = self.plugins.take() {
+            let (mut open, mut done) = (true, false);
+            dialog_window(ctx, tr!("Format Plugins")).open(&mut open).resizable(false).show_dialog(ctx, |ui| {
+                dialog.ui(ui);
+                ui.separator();
+                done = ui.button(tr!("Done")).clicked();
+            });
+            if open && !done && !ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+                self.plugins = Some(dialog);
+            } else if let Some(plugins) = dialog.changed() {
+                self.use_plugins(ctx, plugins);
+            }
         }
 
         if ctx.input(|i| i.key_pressed(egui::Key::F1)) {

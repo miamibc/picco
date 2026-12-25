@@ -74,7 +74,7 @@ fn start(ctx: &egui::Context, file: &MediaFile, stop: Arc<AtomicBool>) -> Receiv
     let (tx, rx) = channel();
     let (path, kind, meta, ctx) = (file.path.clone(), file.kind, file.meta.clone(), ctx.clone());
     std::thread::spawn(move || {
-        let Ok(img) = render::decode(&path, kind, &meta) else { return };
+        let Ok(img) = render::decode_quickly(&path, kind, &meta) else { return };
         let side = img.width().max(img.height()).max(1);
         let scale = (SOURCE_SIDE as f32 / side as f32).min(1.0);
         let edited = render::apply_edits_scaled(img.thumbnail(SOURCE_SIDE, SOURCE_SIDE), &meta, scale);
