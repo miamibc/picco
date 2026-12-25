@@ -51,6 +51,11 @@ impl PhotoMeta {
         self.filters.0.iter().rev().find(|f| f.id == "moviestart").and_then(|f| f.time())
     }
 
+    /// Where a trimmed video ends (`movieend`).
+    pub fn video_end(&self) -> Option<std::time::Duration> {
+        self.filters.0.iter().rev().find(|f| f.id == "movieend").and_then(|f| f.time())
+    }
+
     /// Writes back the known fields that differ from what the section says,
     /// leaving every other key, and the way it was written, alone.
     pub fn write_to(&self, section: &mut Section) {

@@ -1,5 +1,6 @@
 use crate::backdrop::Backdrop;
 use crate::collage_view::{CollageAction, CollageView};
+use crate::export_view::ExportDialog;
 use crate::filmstrip;
 use crate::folder_manager::{FolderManager, FolderManagerAction};
 use crate::grid::{
@@ -176,6 +177,8 @@ pub struct PiccoApp {
     thumbs: ThumbCache,
     thumb_size: f32,
     export: Option<ExportDialog>,
+    /// How photos were exported last.
+    export_options: ExportOptions,
     export_job: Option<Receiver<ExportProgress>>,
     /// Pictures exported so far, and in all, for the progress window.
     export_count: (usize, usize),
@@ -307,6 +310,7 @@ impl PiccoApp {
             thumbs: ThumbCache::new(ctx, persist_settings),
             thumb_size: 160.0,
             export: None,
+            export_options: ExportOptions::default(),
             export_job: None,
             export_count: (0, 0),
             rename: None,
@@ -472,7 +476,7 @@ impl PiccoApp {
         if self.persist_settings
             && let Err(e) = config::save_plugins(&plugins)
         {
-            self.toasts.say(tr!("Could not save the settings: {error}", error = e));
+            self.toasts.warn(tr!("Could not save the settings: {e}", e = e));
         }
         picco_core::plugins::set(plugins);
         self.viewer.forget_pictures();
@@ -551,6 +555,7 @@ impl PiccoApp {
         set("accent", self.accent.key().into());
         set("language", self.language.clone().unwrap_or_else(|| "auto".into()));
         set("animations", self.animations.to_string());
+        crate::export_view::settings(&self.export_options, &mut set);
         set("ask_before_trash", self.ask_before_trash.to_string());
         set("slide_seconds", self.slide_seconds.to_string());
         let (zoom_mode, zoom) = self.viewer.zoom_setting();
@@ -632,6 +637,7 @@ impl PiccoApp {
         // main() sets the language itself, before the window opens.
         self.language = get("language").filter(|l| *l != "auto").map(str::to_owned);
         self.animations = flag("animations", true);
+        self.export_options = crate::export_view::from_settings(get);
         self.ask_before_trash = flag("ask_before_trash", true);
         self.slide_seconds = get("slide_seconds")
             .and_then(|v| v.parse::<f64>().ok())
@@ -2280,20 +2286,36 @@ impl PiccoApp {
         };
         let base = config::default_pictures_dir().unwrap_or_else(|| PathBuf::from("."));
         let dir = base.join("Picco Exports").join(name.unwrap_or_else(|| "Export".into()));
-        self.export = Some(ExportDialog { dir: dir.display().to_string(), size: 0, custom: 1200, quality: 85 });
+        self.export = Some(ExportDialog {
+            dir: dir.display().to_string(),
+            whole: self.targets().is_empty(),
+            options: self.export_options.clone(),
+        });
     }
 
     fn start_export(&mut self, ctx: &egui::Context, dialog: &ExportDialog) {
-        let files: Vec<MediaFile> = self.targets().into_iter().filter_map(|at| self.file(at).cloned()).collect();
+        // In the order they are shown: the numbers go by it.
+        let mut chosen = self.listing();
+        if !dialog.whole {
+            let targets = self.targets();
+            chosen.retain(|at| targets.contains(at));
+            chosen.extend(targets.into_iter().filter(|at| !chosen.contains(at)).collect::<Vec<_>>());
+        }
+        let files: Vec<MediaFile> = chosen.into_iter().filter_map(|at| self.file(at).cloned()).collect();
+        if files.is_empty() {
+            return;
+        }
         let dir = PathBuf::from(dialog.dir.trim());
-        let options = ExportOptions { max_side: dialog.max_side(), quality: dialog.quality };
+        let options = dialog.options.clone();
+        self.export_options = options.clone();
+        self.export_count = (0, files.len());
         let (tx, rx) = channel();
         let ctx = ctx.clone();
         std::thread::spawn(move || {
             let total = files.len();
             let mut failed = 0;
             for (done, file) in files.iter().enumerate() {
-                if let Err(e) = export::export(file, &dir, options) {
+                if let Err(e) = export::export(file, &dir, &options, (done + 1, total)) {
                     failed += 1;
                     let _ = tx.send(ExportProgress::Failed(format!("{}: {e}", file.name())));
                 }
@@ -2302,7 +2324,6 @@ impl PiccoApp {
             }
         });
         self.export_job = Some(rx);
-        self.export_count = (0, self.targets().len());
     }
 
     fn poll_export(&mut self) {
@@ -3477,7 +3498,7 @@ impl PiccoApp {
         if keys.open_editor {
             self.open_in_editor();
         }
-        if keys.export && !self.targets().is_empty() {
+        if keys.export && !self.listing().is_empty() {
             self.open_export();
         }
         // Up and down go to the photo nearest across in the row above or
@@ -3728,23 +3749,9 @@ impl PiccoApp {
             let mut open = true;
             let mut go = false;
             let mut browse = false;
-            let count = self.targets().len();
-            dialog_window(ctx, tr!("Export to Folder")).open(&mut open).show_dialog(ctx, |ui| {
-                ui.label(tr!("Folder:"));
-                ui.horizontal(|ui| {
-                    ui.add(egui::TextEdit::singleline(&mut dialog.dir).desired_width(300.0));
-                    browse = ui.button(tr!("Browse…")).clicked();
-                });
-                ui.label(tr!("Image size:"));
-                for (i, (label, _)) in EXPORT_SIZES.iter().enumerate() {
-                    ui.radio_value(&mut dialog.size, i, crate::i18n::tr(label));
-                }
-                if EXPORT_SIZES[dialog.size].1 == Some(0) {
-                    ui.add(egui::Slider::new(&mut dialog.custom, 100..=6000).text(tr!("longest side, px")));
-                }
-                ui.add(egui::Slider::new(&mut dialog.quality, 40..=100).text(tr!("JPEG quality")));
-                ui.label(egui::RichText::new(tr!("Edits are applied; the originals stay untouched.")).weak());
-                go = ui.button(tr!("Export {pictures}", pictures = plural(count, "picture"))).clicked();
+            let counts = (self.targets().len(), self.listing().len());
+            dialog_window(ctx, tr!("Export to Folder")).open(&mut open).resizable(false).show_dialog(ctx, |ui| {
+                go = dialog.ui(ui, &mut browse, counts);
             });
             if let Some(dir) = self.picked_export_dir.take() {
                 dialog.dir = dir.display().to_string();
@@ -4247,32 +4254,6 @@ enum FolderPurpose {
     ExportTo,
 }
 
-struct ExportDialog {
-    dir: String,
-    /// Index into [`EXPORT_SIZES`].
-    size: usize,
-    custom: u32,
-    quality: u8,
-}
-
-const EXPORT_SIZES: [(&str, Option<u32>); 6] = [
-    (tr_mark!("Original size"), None),
-    (tr_mark!("800 pixels"), Some(800)),
-    (tr_mark!("1024 pixels"), Some(1024)),
-    (tr_mark!("1600 pixels"), Some(1600)),
-    (tr_mark!("2048 pixels"), Some(2048)),
-    (tr_mark!("Custom"), Some(0)),
-];
-
-impl ExportDialog {
-    fn max_side(&self) -> Option<u32> {
-        match EXPORT_SIZES[self.size].1 {
-            Some(0) => Some(self.custom.max(16)),
-            other => other,
-        }
-    }
-}
-
 enum ExportProgress {
     Done { done: usize, total: usize, failed: usize, dir: PathBuf },
     Failed(String),
@@ -4749,7 +4730,7 @@ const SHORTCUTS: &[(&str, &[(&str, &str)])] = &[
 ];
 
 /// "1 photo", "5 photos" in the language in use.
-fn plural(count: usize, noun: &str) -> String {
+pub fn plural(count: usize, noun: &str) -> String {
     match noun {
         "photo" => trn!("{n} photo", "{n} photos", count),
         "video" => trn!("{n} video", "{n} videos", count),

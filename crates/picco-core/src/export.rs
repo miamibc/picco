@@ -15,18 +15,104 @@ use std::path::{Path, PathBuf};
 /// Where Picasa keeps originals of photos saved with edits.
 pub const ORIGINALS_DIR: &str = ".picasaoriginals";
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// JPEG quality, by the names Picasa has for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Quality {
+    /// What the original JPEG was saved with.
+    #[default]
+    Automatic,
+    /// Good balance of quality and size.
+    Normal,
+    /// Very large files, fine detail stays.
+    Maximum,
+    /// The smallest files.
+    Minimum,
+    /// 1..=100.
+    Custom(u8),
+}
+
+impl Quality {
+    /// The key it goes by in the settings and on the command line.
+    pub fn key(self) -> String {
+        match self {
+            Self::Automatic => "auto".into(),
+            Self::Normal => "normal".into(),
+            Self::Maximum => "maximum".into(),
+            Self::Minimum => "minimum".into(),
+            Self::Custom(q) => q.to_string(),
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Self> {
+        Some(match key {
+            "auto" => Self::Automatic,
+            "normal" => Self::Normal,
+            "maximum" => Self::Maximum,
+            "minimum" => Self::Minimum,
+            number => Self::Custom(number.parse().ok().filter(|q| (1..=100).contains(q))?),
+        })
+    }
+
+    /// The JPEG quality for a photo from the file `source`.
+    fn jpeg(self, source: &[u8]) -> u8 {
+        match self {
+            // Never so low that saving a second time shows.
+            Self::Automatic => jpeg_quality(source).map_or(92, |q| q.clamp(75, 97)),
+            Self::Normal => 85,
+            Self::Maximum => 98,
+            Self::Minimum => 65,
+            Self::Custom(q) => q.clamp(1, 100),
+        }
+    }
+
+    /// x264's scale: the lower, the better.
+    fn crf(self) -> u8 {
+        match self {
+            Self::Automatic => 20,
+            Self::Normal => 23,
+            Self::Maximum => 17,
+            Self::Minimum => 28,
+            Self::Custom(q) => (40 - q.clamp(1, 100) as i32 / 4) as u8,
+        }
+    }
+}
+
+/// What becomes of videos.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Videos {
+    /// The file as it is.
+    #[default]
+    Copy,
+    /// A picture of the first frame.
+    FirstFrame,
+    /// Encoded anew as MP4 (H.264), cut at the trim points.
+    Mp4,
+}
+
+impl Videos {
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Copy => "copy",
+            Self::FirstFrame => "frame",
+            Self::Mp4 => "mp4",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Self> {
+        [Self::Copy, Self::FirstFrame, Self::Mp4].into_iter().find(|v| v.key() == key)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct ExportOptions {
     /// Longest side in pixels; `None` keeps the original size.
     pub max_side: Option<u32>,
-    /// JPEG quality, 1..=100.
-    pub quality: u8,
-}
-
-impl Default for ExportOptions {
-    fn default() -> Self {
-        Self { max_side: None, quality: 85 }
-    }
+    pub quality: Quality,
+    /// Text stamped on the photos.
+    pub watermark: Option<String>,
+    /// Numbers before the file names, to keep the order.
+    pub numbers: bool,
+    pub videos: Videos,
 }
 
 /// Whether a file has edits that saving would bake into its pixels.
@@ -42,24 +128,121 @@ pub fn render_full(file: &MediaFile) -> io::Result<DynamicImage> {
 }
 
 /// Exports a photo with its edits as a JPEG into `dir`, never overwriting an
-/// existing file. Videos are copied as they are. Returns the written path.
-pub fn export(file: &MediaFile, dir: &Path, options: ExportOptions) -> io::Result<PathBuf> {
+/// existing file. `place` is the photo's number, from 1, and how many there
+/// are in all. Returns the written path.
+pub fn export(file: &MediaFile, dir: &Path, options: &ExportOptions, place: (usize, usize)) -> io::Result<PathBuf> {
     std::fs::create_dir_all(dir)?;
-    if file.kind == MediaKind::Video {
-        let target = free_name(dir, &file.name());
-        std::fs::copy(&file.path, &target)?;
-        return Ok(target);
-    }
+    let number = if options.numbers {
+        format!("{:0width$}-", place.0, width = place.1.to_string().len())
+    } else {
+        String::new()
+    };
     let stem = file.path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "photo".into());
-    let target = free_name(dir, &format!("{stem}.jpg"));
+    match (file.kind, options.videos) {
+        (MediaKind::Video, Videos::Copy) => {
+            let target = free_name(dir, &format!("{number}{}", file.name()));
+            std::fs::copy(&file.path, &target)?;
+            return Ok(target);
+        }
+        (MediaKind::Video, Videos::Mp4) => {
+            let target = free_name(dir, &format!("{number}{stem}.mp4"));
+            return encode_video(file, &target, options).map(|()| target);
+        }
+        _ => {}
+    }
+    let target = free_name(dir, &format!("{number}{stem}.jpg"));
     let mut img = render_full(file)?;
     if let Some(side) = options.max_side
         && img.width().max(img.height()) > side
     {
         img = img.resize(side, side, image::imageops::FilterType::Lanczos3);
     }
-    write_jpeg(&img, &file.path, &target, options.quality)?;
+    if let Some(text) = options.watermark.as_deref().filter(|t| !t.trim().is_empty()) {
+        let mut stamped = img.into_rgba8();
+        crate::collage::watermark(&mut stamped, text);
+        img = stamped.into();
+    }
+    // Only a photo from the file itself is as good as the file.
+    let source = if file.kind == MediaKind::Photo { head(&file.path) } else { Vec::new() };
+    write_jpeg(&img, &file.path, &target, options.quality.jpeg(&source))?;
     Ok(target)
+}
+
+/// The start of a file, with the headers of a JPEG in it.
+fn head(path: &Path) -> Vec<u8> {
+    use std::io::Read;
+    let mut data = Vec::new();
+    let _ = std::fs::File::open(path).and_then(|f| f.take(1 << 20).read_to_end(&mut data));
+    data
+}
+
+/// The quality a JPEG was saved with, on the usual scale, judged by its
+/// brightness table against the one in the standard.
+fn jpeg_quality(jpeg: &[u8]) -> Option<u8> {
+    /// The sum of the standard's table, which is quality 50.
+    const STANDARD: f32 = 3688.0;
+    let mut at = 2;
+    if !jpeg.starts_with(&[0xff, 0xd8]) {
+        return None;
+    }
+    loop {
+        let &[0xff, marker, hi, lo] = jpeg.get(at..at + 4)? else { return None };
+        let length = u16::from_be_bytes([hi, lo]) as usize;
+        let segment = jpeg.get(at + 4..at + 2 + length.max(2))?;
+        match marker {
+            0xdb => {
+                let (&kind, table) = segment.split_first()?;
+                let sum: f32 = match kind {
+                    0x00 => table.get(..64)?.iter().map(|&q| q as f32).sum(),
+                    0x10 => table.get(..128)?.chunks(2).map(|q| u16::from_be_bytes([q[0], q[1]]) as f32).sum(),
+                    _ => return None,
+                };
+                let scale = sum / STANDARD * 100.0;
+                let quality = if scale <= 100.0 { (200.0 - scale) / 2.0 } else { 5000.0 / scale };
+                return Some(quality.round().clamp(1.0, 100.0) as u8);
+            }
+            0xda => return None,
+            _ => at += 2 + length,
+        }
+    }
+}
+
+/// Encodes a video as MP4 (H.264) at `target`: cut at its trim points, turned
+/// as the photo is, no bigger than asked.
+fn encode_video(file: &MediaFile, target: &Path, options: &ExportOptions) -> io::Result<()> {
+    let ffmpeg = crate::video::ffmpeg().ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "ffmpeg not found"))?;
+    let start = file.meta.video_start().unwrap_or_default();
+    let mut command = crate::video::hidden(ffmpeg);
+    command.args(["-v", "error", "-nostdin", "-n", "-ss"]).arg(format!("{:.3}", start.as_secs_f64()));
+    command.arg("-i").arg(std::path::absolute(&file.path)?);
+    if let Some(end) = file.meta.video_end().filter(|end| *end > start) {
+        command.arg("-t").arg(format!("{:.3}", (end - start).as_secs_f64()));
+    }
+    let mut filters = match file.meta.rotate % 4 {
+        1 => "transpose=clock,",
+        2 => "hflip,vflip,",
+        3 => "transpose=cclock,",
+        _ => "",
+    }
+    .to_owned();
+    // H.264 wants even sides.
+    filters += &match options.max_side {
+        Some(side) => format!(
+            "scale=w='min({side},iw)':h='min({side},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2"
+        ),
+        None => "scale=w='trunc(iw/2)*2':h='trunc(ih/2)*2'".to_owned(),
+    };
+    filters += ",format=yuv420p";
+    command.args(["-map", "0:v:0", "-map", "0:a:0?", "-vf", &filters]);
+    command.args(["-c:v", "libx264", "-crf", &options.quality.crf().to_string(), "-c:a", "aac"]);
+    command.args(["-movflags", "+faststart", "-f", "mp4"]).arg(std::path::absolute(target)?);
+    let output = command.stdin(std::process::Stdio::null()).output()?;
+    if output.status.success() {
+        return Ok(());
+    }
+    // Half a video is worse than none.
+    let _ = std::fs::remove_file(target);
+    Err(io::Error::other(String::from_utf8_lossy(&output.stderr).trim().to_owned()))
 }
 
 /// Writes the edited photo next to the original as `name-1.jpg` (or the next
@@ -204,7 +387,8 @@ mod tests {
         let mut folders = library::scan(&dir);
         let file = &mut folders[0].files[0];
         file.meta.filters = FilterStack::parse("bw=1;");
-        let out = export(file, &dir.join("out"), ExportOptions { max_side: Some(10), quality: 90 }).unwrap();
+        let options = ExportOptions { max_side: Some(10), quality: Quality::Custom(90), ..Default::default() };
+        let out = export(file, &dir.join("out"), &options, (1, 1)).unwrap();
         let img = image::open(&out).unwrap();
         // EXIF 6 made it 20x40 upright; then it was scaled to fit 10.
         assert_eq!((img.width(), img.height()), (5, 10));
@@ -217,8 +401,65 @@ mod tests {
         let reopened = render::decode(&out, MediaKind::Photo, &PhotoMeta::default()).unwrap();
         assert_eq!((reopened.width(), reopened.height()), (5, 10));
         // A second export does not overwrite the first.
-        let again = export(file, &dir.join("out"), ExportOptions::default()).unwrap();
+        let again = export(file, &dir.join("out"), &ExportOptions::default(), (1, 1)).unwrap();
         assert_eq!(again.file_name().unwrap(), "cam (1).jpg");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn tells_the_quality_a_jpeg_was_saved_with() {
+        let img = image::RgbImage::from_fn(16, 16, |x, y| image::Rgb([(x * 16) as u8, (y * 16) as u8, 90]));
+        for quality in [40, 75, 85, 92, 98] {
+            let mut jpeg = Vec::new();
+            JpegEncoder::new_with_quality(&mut jpeg, quality).encode_image(&img).unwrap();
+            let told = jpeg_quality(&jpeg).unwrap();
+            assert!(told.abs_diff(quality) <= 1, "{quality}: {told}");
+        }
+        assert_eq!(jpeg_quality(b"\x89PNG"), None);
+        for quality in ["auto", "normal", "maximum", "minimum", "70"] {
+            assert_eq!(Quality::from_key(quality).unwrap().key(), quality);
+        }
+        assert_eq!(Quality::from_key("0"), None);
+    }
+
+    #[test]
+    fn numbers_and_stamps_photos() {
+        let dir = temp_dir("stamp");
+        image::RgbImage::from_pixel(300, 200, image::Rgb([90, 90, 90])).save(dir.join("a.png")).unwrap();
+        let folders = library::scan(&dir);
+        let options = ExportOptions { numbers: true, watermark: Some("© Пикко".into()), ..Default::default() };
+        let out = export(&folders[0].files[0], &dir.join("out"), &options, (3, 12)).unwrap();
+        assert_eq!(out.file_name().unwrap(), "03-a.jpg");
+        let img = image::open(&out).unwrap().to_rgb8();
+        let bright = |x: std::ops::Range<u32>, y: std::ops::Range<u32>| {
+            y.flat_map(|y| x.clone().map(move |x| (x, y))).filter(|&(x, y)| img.get_pixel(x, y).0[0] > 140).count()
+        };
+        assert!(bright(200..300, 180..200) > 20, "the text is in the corner");
+        assert_eq!(bright(0..200, 0..170), 0, "and nowhere else");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Needs ffmpeg, as the tests of videos do.
+    #[test]
+    fn encodes_a_trimmed_and_turned_video() {
+        let Some(ffmpeg) = crate::video::ffmpeg() else { return };
+        let dir = temp_dir("mp4");
+        let made = crate::video::hidden(ffmpeg)
+            .args(["-v", "error", "-f", "lavfi", "-i", "testsrc=s=160x90:r=10:d=4", "-c:v", "mjpeg"])
+            .arg(dir.join("clip.avi"))
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let mut file = library::scan(&dir)[0].files[0].clone();
+        // From the first second to the third, in units of 100 ns.
+        file.meta.filters = FilterStack::parse("moviestart=989680;movieend=1c9c380;");
+        file.meta.rotate = 1;
+        let options = ExportOptions { max_side: Some(80), videos: Videos::Mp4, ..Default::default() };
+        let out = export(&file, &dir.join("out"), &options, (1, 1)).unwrap();
+        assert_eq!(out.file_name().unwrap(), "clip.mp4");
+        let info = crate::video::probe(&out).unwrap();
+        assert!((info.duration.as_secs_f32() - 2.0).abs() < 0.15, "{info:?}");
+        assert!(info.height == 80 && info.width < 50, "{info:?}");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

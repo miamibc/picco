@@ -3232,6 +3232,38 @@ fn a_format_plugin_brings_new_files() {
     panic!("the new file never came");
 }
 
+/// The whole gallery goes out in its order, numbered, and the choices stay.
+#[test]
+fn exports_the_whole_gallery_numbered() {
+    let fixture = Fixture::new("export-whole");
+    let mut harness = harness(&fixture.dir);
+    wait_until(&mut harness, "the folder scan", |app| app.folder_count() == 1);
+    harness.get_by_label("b.png").click();
+    harness.step();
+    harness.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::S);
+    for _ in 0..3 {
+        harness.step();
+    }
+    let out = fixture.dir.join("exported");
+    harness.state_mut().set_export_dir(&out);
+    harness.get_by_label("The whole gallery (3)").click();
+    harness.get_by_label("Add numbers to file names to preserve order").click();
+    for _ in 0..3 {
+        harness.step();
+    }
+    screenshot(&mut harness, "export-dialog");
+    harness.get_by_label("Export 3 pictures").click();
+    harness.step();
+    wait_until(&mut harness, "the export", |app| !app.exporting());
+    let mut names: Vec<_> =
+        std::fs::read_dir(&out).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+    names.sort();
+    assert_eq!(names, ["1-a.jpg", "2-b.jpg", "3-c.jpg"]);
+    let ctx = harness.ctx.clone();
+    let settings = harness.state().settings_for_test(&ctx);
+    assert_eq!(settings.get("export_numbers").map(String::as_str), Some("true"));
+}
+
 #[test]
 fn photo_tray_is_hidden_until_shown() {
     let fixture = Fixture::new("tray-hidden");

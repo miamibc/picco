@@ -6,6 +6,7 @@ mod app;
 mod backdrop;
 mod collage_view;
 mod effect_previews;
+mod export_view;
 mod filmstrip;
 mod folder_manager;
 mod grid;

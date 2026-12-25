@@ -459,7 +459,31 @@ fn rotate(img: &RgbaImage, degrees: f32) -> RgbaImage {
     })
 }
 
+/// Stamps `text` in the lower right corner, as Picasa's exports have it:
+/// white, half seen through, with a thin shadow to show on light photos.
+pub(crate) fn watermark(img: &mut RgbaImage, text: &str) {
+    let text = text.trim();
+    let (w, h) = (img.width() as f32, img.height() as f32);
+    let font = FontRef::try_from_slice(epaint_default_fonts::UBUNTU_LIGHT).expect("bundled font");
+    let mut size = (w.min(h) / 22.0).max(10.0);
+    let margin = size * 0.6;
+    let room = (w - 2.0 * margin).max(1.0);
+    size *= (room / text_width(&font, text, size).max(1.0)).min(1.0);
+    let x = w - margin - text_width(&font, text, size);
+    let top = h - margin - size;
+    let shift = (size / 18.0).max(0.7);
+    blend_text(img, &font, text, (x + shift, top + shift), size, [0, 0, 0, 130]);
+    blend_text(img, &font, text, (x, top), size, [255, 255, 255, 190]);
+}
+
 fn draw_text(img: &mut RgbaImage, font: &FontRef, text: &str, x: f32, top: f32, size: f32, color: [u8; 3]) {
+    let [r, g, b] = color;
+    blend_text(img, font, text, (x, top), size, [r, g, b, 255]);
+}
+
+fn blend_text(img: &mut RgbaImage, font: &FontRef, text: &str, (x, top): (f32, f32), size: f32, color: [u8; 4]) {
+    let [r, g, b, alpha] = color;
+    let (color, alpha) = ([r, g, b], alpha as f32 / 255.0);
     let scaled = font.as_scaled(PxScale::from(size));
     let mut caret = x;
     let baseline = top + scaled.ascent();
@@ -481,7 +505,7 @@ fn draw_text(img: &mut RgbaImage, font: &FontRef, text: &str, x: f32, top: f32, 
             }
             let p = img.get_pixel_mut(px as u32, py as u32);
             for (channel, target) in p.0.iter_mut().zip(color) {
-                *channel = (*channel as f32 + (target as f32 - *channel as f32) * coverage) as u8;
+                *channel = (*channel as f32 + (target as f32 - *channel as f32) * coverage * alpha) as u8;
             }
         });
     }

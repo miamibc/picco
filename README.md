@@ -78,8 +78,8 @@ straight out of the camera.
 - **Collages**: mosaic, frame mosaic, grid, contact sheet, multiple exposure.
 - **Movies** from photos: MP4 in 720p or 1080p with smooth transitions and
   music (with FFmpeg installed).
-- **Slideshows** that play videos too, **export** with downsizing and a choice
-  of JPEG quality.
+- **Slideshows** that play videos too, **export** with a choice of size and
+  quality, a watermark and numbered file names.
 
 <img src="docs/screenshots/picco-5.webp#gh-dark-mode-only" width="100%" alt="Collage from the selected photos">
 <img src="docs/screenshots/picco-5-light.webp#gh-light-mode-only" width="100%" alt="Collage from the selected photos">
@@ -407,7 +407,11 @@ on the picture also pauses and plays it, and ▶ / ⏸ show when the mouse moves
 ### Files
 
 - **Export Picture to Folder…** (**Ctrl+Shift+S**) saves copies with edits into
-  the chosen folder, with downsizing and a choice of JPEG quality.
+  the chosen folder: the selected photos or the whole gallery. You choose the
+  size, the JPEG quality (*Automatic* keeps that of the original), a text
+  watermark in the corner, numbers before the file names that keep the order,
+  and what becomes of videos: copied, a photo of the first frame, or MP4 (H.264)
+  cut at the trim points. The choices are remembered.
 - **Rename…** (**F2**), **Locate on Disk** (**Ctrl+Enter**), **Open in Editor**
   (**Ctrl+Shift+O**), **Move to Trash…** (**Delete**; the Linux, Windows and
   macOS trash; *Don't ask again* skips the question, **Tools → Options…**
