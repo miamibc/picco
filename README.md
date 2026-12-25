@@ -66,7 +66,7 @@ you press **Save**.
 
 Picco shows **every** metadata field: EXIF, XMP, IPTC, ICC, PNG, WebP, video
 streams, and the **camera makers' notes** of Canon, Nikon, Olympus, Fujifilm,
-Sony, Apple, DJI and others. Fields that should agree across metadata kinds
+Sony, Panasonic, Pentax, Leica, Samsung, Apple, DJI and others. Fields that should agree across metadata kinds
 but don't get a **!** mark — an easy way to tell an edited file from one
 straight out of the camera.
 
@@ -285,7 +285,8 @@ tests), `make testdata` (a test library in `testdata/library`, see
   remembers which are open and which are collapsed between runs): every EXIF
   field (internal and binary ones in hex), XMP, IPTC, the ICC profile, JPEG,
   PNG and WebP headers, video tags, and the camera maker's notes (MakerNote:
-  Canon, Nikon, Olympus, Fujifilm, Sony, Casio, Apple, DJI), read out where
+  Canon, Nikon, Olympus, Fujifilm, Sony, Panasonic, Pentax, Leica, Samsung,
+  Casio, Apple, DJI; the enciphered parts of Nikon's and Sony's too), read out where
   their meaning is known. If fields with the same meaning disagree (author,
   title, description, rights, keywords, dates, software, rating, lens — in
   EXIF, XMP, IPTC and PNG; copies of EXIF tags in XMP; the camera's settings,
@@ -482,7 +483,7 @@ missing, and how to report a barrier: [ACCESSIBILITY.md](ACCESSIBILITY.md).
 - `crates/picco-core` — everything without a UI: `.picasa.ini` (`ini`, `meta`),
   collages (`collage`), the edit stack (`filters`, `rect64`), effects
   (`adjust`, `effects`, `ops`, `render`), files (`media`, `library`, `export`,
-  `fileops`), metadata (`exif`, `exif_tags`, `maker_notes`, `maker_tags`,
+  `fileops`), metadata (`exif`, `exif_tags`, `maker_notes`, `maker_tags`, `maker_deep`,
   `xmp`, `metadata`, and `agree` for the fields that must agree), albums
   (`album_file`), thumbnails, video and movies (`thumbnail`, `video`, `movie`),
   settings (`config`).
@@ -528,7 +529,9 @@ specifications:
   [ISO/IEC 23008-12](https://www.iso.org/standard/83650.html).
 - The camera makers' notes (MakerNote) — entry names and value meanings from
   [ExifRead](https://github.com/ianare/exif-py)'s tables (BSD-3-Clause;
-  `crates/picco-core/src/maker_tags.rs`, `make maker-tags`), the arithmetic
+  `crates/picco-core/src/maker_tags.rs`, `make maker-tags`) and
+  [metadata-extractor](https://github.com/drewnoakes/metadata-extractor)'s
+  (Apache-2.0; `maker_tags_more.rs`), the arithmetic, layouts and ciphers
   after [ExifTool's tag tables](https://exiftool.org/TagNames/). What the notes
   say is checked against EXIF and XMP, and fields that disagree get a "!".
 

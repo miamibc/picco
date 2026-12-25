@@ -99,6 +99,20 @@ BSD-3-Clause, <https://github.com/ianare/exif-py>; версия — `EXIFREAD` �
 DJI) в `crates/picco-core/src/maker_tags.rs`: названия записей и значения.
 Таблицы — словари на Python; они читаются через `ast` и не выполняются.
 
+Производители, которых нет в ExifRead (Panasonic, Leica, компакты Pentax,
+Samsung, часть Sony), берутся из metadata-extractor (Java, Apache-2.0,
+<https://github.com/drewnoakes/metadata-extractor>; `METADATA_EXTRACTOR` в
+`Makefile`): `crates/picco-core/data/make_maker_tags_more.py` читает его классы
+`*MakernoteDirectory` и `*MakernoteDescriptor` как текст и пишет
+`crates/picco-core/src/maker_tags_more.rs`. Где он расходится с тем, что пишут
+камеры, верные значения лежат в `FIXES` скрипта.
+
+Блоки, у которых раскладка своя в каждой модели, и зашифрованные блоки читает
+написанный руками по ExifTool `crates/picco-core/src/maker_deep.rs`: Camera
+Info, AF Info 2 и Custom Functions у Canon, Lens Data и Shot Info у Nikon,
+счётчик затвора Sony, собственные записи Pentax. Новые модели добавляются в его
+таблицы.
+
 Picco читает заметки в `crates/picco-core/src/maker_notes.rs`. Написанное там
 руками главнее: названия записей, которые сравниваются с EXIF, и значения, для
 которых нужна арифметика (EV, ISO и выдержки Canon, часы и часовой пояс
@@ -112,7 +126,7 @@ Nikon, каталоги Olympus). Сгенерированные таблицы 
    (в AF Info 2 у Canon поля сдвинуты на одно), убрать её или обрезать в
    `TABLES` / `LAST_FIXED` скрипта.
 3. `make check` и посмотреть **Properties** на фото этих производителей.
-4. Закоммитить `maker_tags.rs` и скрипт, если менялся.
+4. Закоммитить `maker_tags.rs`, `maker_tags_more.rs` и скрипты, если менялись.
 
 ## Лицензии
 

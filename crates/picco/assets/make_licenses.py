@@ -61,6 +61,12 @@ DATA AND RECIPES
       (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
       OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+  Camera makers' notes of Panasonic, Leica, Pentax, Samsung and Sony: from
+    metadata-extractor's tables (github.com/drewnoakes/metadata-extractor),
+    (c) 2002-2019 Drew Noakes and contributors, changed: names and values
+    turned into Picco's tables.
+    License: Apache-2.0, https://www.apache.org/licenses/LICENSE-2.0
+
   Creative Kit effect recipes follow the Picnik source by Google.
     License: Apache-2.0, https://www.apache.org/licenses/LICENSE-2.0
 

@@ -128,13 +128,20 @@ exif-tags:
 # icon into ~/.local/share (GNOME on Wayland takes the icon only from there).
 # Names and value meanings of the camera makers' notes (MakerNote), from
 # ExifRead's tables (BSD-3-Clause), into crates/picco-core/src/maker_tags.rs.
+# The makers it lacks come from metadata-extractor's (Apache-2.0).
 EXIFREAD = 3.5.1
+METADATA_EXTRACTOR = 2.22.0
 maker-tags:
 	mkdir -p $(DATA_DL)/exifread
 	curl -fL -o $(DATA_DL)/exifread.tar.gz https://github.com/ianare/exif-py/archive/refs/tags/$(EXIFREAD).tar.gz
 	tar xzf $(DATA_DL)/exifread.tar.gz -C $(DATA_DL)/exifread
 	python3 -I crates/picco-core/data/make_maker_tags.py $(DATA_DL)/exifread crates/picco-core/src/maker_tags.rs
 	rustfmt --edition 2024 crates/picco-core/src/maker_tags.rs
+	mkdir -p $(DATA_DL)/metadata-extractor
+	curl -fL -o $(DATA_DL)/metadata-extractor.tar.gz https://github.com/drewnoakes/metadata-extractor/archive/refs/tags/$(METADATA_EXTRACTOR).tar.gz
+	tar xzf $(DATA_DL)/metadata-extractor.tar.gz -C $(DATA_DL)/metadata-extractor
+	python3 -I crates/picco-core/data/make_maker_tags_more.py $(DATA_DL)/metadata-extractor crates/picco-core/src/maker_tags_more.rs
+	rustfmt --edition 2024 crates/picco-core/src/maker_tags_more.rs
 
 install:
 	cargo install --path crates/picco

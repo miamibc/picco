@@ -66,7 +66,7 @@ Picco небольшой (один файл, установка не нужна)
 
 Picco показывает **все** поля метаданных: EXIF, XMP, IPTC, ICC, PNG, WebP,
 потоки видео и **заметки производителей камер** Canon, Nikon, Olympus,
-Fujifilm, Sony, Apple, DJI и других. Поля, которые должны совпадать в разных
+Fujifilm, Sony, Panasonic, Pentax, Leica, Samsung, Apple, DJI и других. Поля, которые должны совпадать в разных
 видах метаданных, но не совпадают, получают значок **!** — так легко отличить
 отредактированный файл от снятого камерой.
 
@@ -279,7 +279,8 @@ Windows и macOS (Intel и Apple Silicon) и выкладывает програ
   свёрнуты, Picco помнит между запусками): все поля EXIF (служебные и
   двоичные — в hex), XMP, IPTC, ICC-профиль, заголовки JPEG, PNG и WebP, теги
   видео и заметки производителя камеры (MakerNote: Canon, Nikon, Olympus,
-  Fujifilm, Sony, Casio, Apple, DJI), расшифрованные, где известно их значение.
+  Fujifilm, Sony, Panasonic, Pentax, Leica, Samsung, Casio, Apple, DJI, включая
+  зашифрованные части у Nikon и Sony), расшифрованные, где известно их значение.
   Если поля с одним смыслом расходятся (автор, название, описание, права,
   ключевые слова, даты, программа, рейтинг, объектив — в EXIF, XMP, IPTC и PNG;
   копии тегов EXIF в XMP; настройки съёмки, серийные номера, владелец и часы
@@ -467,7 +468,7 @@ XDG: GNOME, KDE и другие) и меняется сразу, без пере
 - `crates/picco-core` — всё без интерфейса: `.picasa.ini` (`ini`, `meta`), коллажи (`collage`),
   стек правок (`filters`, `rect64`), эффекты (`adjust`, `effects`, `ops`,
   `render`), файлы (`media`, `library`, `export`, `fileops`), метаданные (`exif`,
-  `exif_tags`, `maker_notes`, `maker_tags`, `xmp`, `metadata` и `agree` — поля,
+  `exif_tags`, `maker_notes`, `maker_tags`, `maker_deep`, `xmp`, `metadata` и `agree` — поля,
   которые должны совпадать), альбомы (`album_file`),
   миниатюры, видео и фильмы (`thumbnail`, `video`, `movie`), настройки (`config`).
 - `crates/picco` — приложение egui: библиотека (`app`, `grid`), коллажи (`collage_view`), свойства и
@@ -507,7 +508,9 @@ CC BY 4.0) и [Natural Earth](https://www.naturalearthdata.com/) (страны, 
   [ISO/IEC 23008-12](https://www.iso.org/standard/83650.html).
 - Заметки производителей камер (MakerNote) — названия записей и значения из
   таблиц [ExifRead](https://github.com/ianare/exif-py) (BSD-3-Clause;
-  `crates/picco-core/src/maker_tags.rs`, `make maker-tags`), расчёты — по
+  `crates/picco-core/src/maker_tags.rs`, `make maker-tags`) и
+  [metadata-extractor](https://github.com/drewnoakes/metadata-extractor)
+  (Apache-2.0; `maker_tags_more.rs`), расчёты, раскладки и шифры — по
   [таблицам ExifTool](https://exiftool.org/TagNames/). Сказанное в заметках
   сверяется с EXIF и XMP, и расходящиеся поля получают значок «!».
 

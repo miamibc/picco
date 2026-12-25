@@ -103,6 +103,19 @@ tables (Canon, Nikon, Olympus, Fujifilm, Sony, Casio, Apple, DJI) into
 `crates/picco-core/src/maker_tags.rs`: entry names and what their values mean.
 The tables are Python dict literals and are read with `ast`, never run.
 
+The makers ExifRead lacks (Panasonic, Leica, Pentax's compacts, Samsung, more of
+Sony) come from metadata-extractor (Java, Apache-2.0,
+<https://github.com/drewnoakes/metadata-extractor>; `METADATA_EXTRACTOR` in the
+`Makefile`): `crates/picco-core/data/make_maker_tags_more.py` reads its
+`*MakernoteDirectory` and `*MakernoteDescriptor` classes as text into
+`crates/picco-core/src/maker_tags_more.rs`. Where it disagrees with what cameras
+write, the right values are in `FIXES` of the script.
+
+Blocks laid out differently in every model and enciphered ones are read by hand
+in `crates/picco-core/src/maker_deep.rs`, after ExifTool: Canon's Camera Info,
+AF Info 2 and custom functions, Nikon's Lens Data and Shot Info, Sony's shutter
+count, Pentax's own entries. New models go into its tables.
+
 Picco reads the notes in `crates/picco-core/src/maker_notes.rs`. What is
 written there by hand comes first: names of the entries compared with EXIF,
 and values that take arithmetic (Canon's EV, ISO and times, Nikon's clock and
@@ -116,7 +129,7 @@ Then:
    write (Canon's AF Info 2 is one place off), leave it out or cut it in
    `TABLES` / `LAST_FIXED` of the script.
 3. `make check`, and look at **Properties** on photos from those makers.
-4. Commit `maker_tags.rs` and the script, if it changed.
+4. Commit `maker_tags.rs`, `maker_tags_more.rs` and the scripts, if they changed.
 
 ## Licenses
 
