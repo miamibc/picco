@@ -11,6 +11,7 @@ mod effect_previews;
 mod export_view;
 mod filmstrip;
 mod folder_manager;
+mod full_paths;
 mod grid;
 mod icons;
 mod info;

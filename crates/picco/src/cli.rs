@@ -148,7 +148,7 @@ fn version() -> String {
 
 /// The path from the root, of something that exists. Links stay as they are
 /// given, unless `..` has to be followed through them.
-fn full_path(path: &Path) -> Option<PathBuf> {
+pub fn full_path(path: &Path) -> Option<PathBuf> {
     let full = std::path::absolute(path).ok().filter(|p| p.exists())?;
     let full = if full.components().any(|c| c == Component::ParentDir) { full.canonicalize().ok()? } else { full };
     // Without the slash at the end.

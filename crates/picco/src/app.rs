@@ -197,6 +197,8 @@ pub struct PiccoApp {
     duplicates: Vec<FileRef>,
     duplicate_job: Option<Receiver<Vec<Vec<PathBuf>>>>,
     folder_manager: Option<FolderManager>,
+    /// The question about short paths in the folder lists.
+    full_paths: Option<crate::full_paths::FullPaths>,
     movie: Option<MovieDialog>,
     movie_job: Option<Receiver<MovieProgress>>,
     /// Photos prepared so far, and in all; ffmpeg runs once all are.
@@ -326,6 +328,7 @@ impl PiccoApp {
             duplicates: Vec::new(),
             duplicate_job: None,
             folder_manager: None,
+            full_paths: None,
             movie: None,
             movie_job: None,
             movie_frames: (0, 0),
@@ -376,6 +379,7 @@ impl PiccoApp {
         app.apply_theme(ctx);
         crate::theme::install_fonts(ctx);
         crate::theme::apply(ctx, app.accent);
+        app.full_paths = crate::full_paths::FullPaths::check(&app.rules);
         app.rescan(ctx);
         app
     }
@@ -3981,6 +3985,24 @@ impl PiccoApp {
             }
         }
 
+        // Not over Folder Manager, which has its own copy of the lists.
+        if self.folder_manager.is_none()
+            && let Some(mut asked) = self.full_paths.take()
+        {
+            let answer = dialog_window(ctx, tr!("Full Paths for Folders"))
+                .resizable(false)
+                .show_dialog(ctx, |ui| asked.ui(ui, &self.rules))
+                .and_then(|shown| shown.inner.flatten());
+            match answer {
+                Some(true) => {
+                    let rules = asked.apply(&self.rules);
+                    self.set_rules(ctx, rules);
+                }
+                Some(false) => {}
+                None if ctx.input(|i| i.key_pressed(egui::Key::Escape)) => {}
+                None => self.full_paths = Some(asked),
+            }
+        }
         if let Some(manager) = &mut self.folder_manager {
             match manager.show(ctx) {
                 Some(FolderManagerAction::Apply(rules)) => {
@@ -4663,6 +4685,10 @@ impl PiccoApp {
 
     pub fn status_text(&self) -> &str {
         self.toasts.last()
+    }
+
+    pub fn watched(&self) -> &[PathBuf] {
+        &self.rules.watched
     }
 
     pub fn watched_count(&self) -> usize {

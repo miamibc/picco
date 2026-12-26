@@ -1785,6 +1785,23 @@ fn settings_come_back_next_time() {
 }
 
 #[test]
+fn asks_to_write_full_paths() {
+    let fixture = Fixture::new("full-paths");
+    // Tests run in the crate's folder, where `po` is.
+    let watched = vec![fixture.dir.clone(), "po/".into(), "no-such-folder".into()];
+    let mut harness = Harness::builder()
+        .with_size([1000.0, 800.0])
+        .build_eframe(move |cc| PiccoApp::new(&cc.egui_ctx, watched, false));
+    harness.run_steps(5);
+    screenshot(&mut harness, "full-paths");
+    harness.get_by_label("Write Full Paths").click();
+    harness.run_steps(3);
+    assert!(harness.query_by_label("Write Full Paths").is_none());
+    let po = std::env::current_dir().unwrap().join("po");
+    assert_eq!(harness.state().watched(), [fixture.dir.clone(), po]);
+}
+
+#[test]
 fn command_line_window() {
     let fixture = Fixture::new("commands");
     let mut harness = harness(&fixture.dir);

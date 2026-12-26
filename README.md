@@ -164,7 +164,10 @@ tests), `make testdata` (a test library in `testdata/library`, see
   with GPS, grouped by place: the nearest city, otherwise the country, sea or
   ocean, continent; works offline) and **Folders**.
   Folders given on the command line or added with
-  **File → Add Folder to Picco…** are remembered. Folder Manager shows the disk tree on the left and, for the
+  **File → Add Folder to Picco…** are remembered, by their full path. If the
+  list has short paths from an older version, Picco offers at the start to write
+  full ones: a short path depends on the folder Picco was started in, so the same
+  entry works from a terminal and finds nothing from the menu. Folder Manager shows the disk tree on the left and, for the
   selected folder, **Watch for photos** or **Leave out of Picco** on the right.
   The rule of the nearest folder wins: you can watch `~/Pictures`, leave out
   `~/Pictures/Screenshots`, and inside it turn one folder back on. The path can
