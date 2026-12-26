@@ -5,6 +5,7 @@
 mod args;
 mod create;
 mod export;
+mod mcp;
 mod photos;
 mod record;
 
@@ -32,6 +33,7 @@ Commands, which open no window:
   movie                 make a film of photos
   duplicates            find files that are the same
   folders               show and change the folders of the library
+  mcp                   let an AI agent work with the library
   help [COMMAND]        this text, or the one about a command
 
   -h, --help            this text, or the one about a command
@@ -51,7 +53,7 @@ pub struct Command {
     run: fn(&mut Args, &mut Out) -> Result<(), Stop>,
 }
 
-static COMMANDS_BY_NAME: [Command; 11] = [
+static COMMANDS_BY_NAME: [Command; 12] = [
     photos::LIST,
     photos::INFO,
     photos::TAG,
@@ -63,6 +65,7 @@ static COMMANDS_BY_NAME: [Command; 11] = [
     create::MOVIE,
     photos::DUPLICATES,
     photos::FOLDERS,
+    mcp::MCP,
 ];
 
 /// The Help > Command Line list.
@@ -104,6 +107,7 @@ pub const COMMANDS: &[(&str, &[(&str, &str)])] = &[
             ("picco movie", tr_mark!("Make a film of photos")),
             ("picco duplicates", tr_mark!("Find files that are the same")),
             ("picco folders", tr_mark!("Show and change the folders of the library")),
+            ("picco mcp", tr_mark!("Let an AI agent work with the library (MCP)")),
         ],
     ),
 ];
@@ -211,6 +215,10 @@ impl Out<'_> {
         let _ = self.out.write_all(bytes).and_then(|()| self.out.write_all(&[end]));
     }
 
+    fn flush(&mut self) {
+        let _ = self.out.flush();
+    }
+
     fn json(&mut self, value: &serde_json::Value) {
         self.line(&format!("{value:#}"));
     }
@@ -285,7 +293,7 @@ pub mod tests {
         for command in &COMMANDS_BY_NAME {
             assert_eq!(asked(&["help", command.name]), Asked::Print(command.help.into()));
             assert_eq!(run(command, &["--help"]), (0, command.help.into(), String::new()));
-            assert!(command.help.starts_with(&format!("Usage: picco {} ", command.name)));
+            assert!(command.help.starts_with(&format!("Usage: picco {}", command.name)));
             assert!(command.help.lines().chain(HELP.lines()).all(|line| line.len() <= 80), "{command:?}");
             assert!(HELP.contains(command.name), "{command:?}");
         }

@@ -1256,120 +1256,124 @@ msgstr ""
 msgid "The photo's average color"
 msgstr ""
 
-#: crates/picco/src/cli/mod.rs:73
+#: crates/picco/src/cli/mod.rs:76
 msgid "picco FOLDER…"
 msgstr ""
 
-#: crates/picco/src/cli/mod.rs:73
+#: crates/picco/src/cli/mod.rs:76
 msgid "Add folders to the library"
 msgstr ""
 
-#: crates/picco/src/cli/mod.rs:74
+#: crates/picco/src/cli/mod.rs:77
 msgid "picco PHOTO…"
 msgstr ""
 
-#: crates/picco/src/cli/mod.rs:74
+#: crates/picco/src/cli/mod.rs:77
 msgid "Open a photo"
 msgstr ""
 
-#: crates/picco/src/cli/mod.rs:75
+#: crates/picco/src/cli/mod.rs:78
 msgid "Show help on the command line"
 msgstr ""
 
-#: crates/picco/src/cli/mod.rs:76
+#: crates/picco/src/cli/mod.rs:79
 msgid "Show the version"
 msgstr ""
 
-#: crates/picco/src/cli/mod.rs:77
+#: crates/picco/src/cli/mod.rs:80
 msgid "Take names that start with a dash as files"
 msgstr ""
 
-#: crates/picco/src/cli/mod.rs:83
+#: crates/picco/src/cli/mod.rs:86
 msgid "picco export --to DIR FOLDER…"
 msgstr ""
 
-#: crates/picco/src/cli/mod.rs:83
+#: crates/picco/src/cli/mod.rs:86
 msgid "Write photos with their edits into a folder"
 msgstr ""
 
-#: crates/picco/src/cli/mod.rs:84
+#: crates/picco/src/cli/mod.rs:87
 msgid "Longest side in pixels"
 msgstr ""
 
-#: crates/picco/src/cli/mod.rs:85
+#: crates/picco/src/cli/mod.rs:88
 msgid "JPEG quality: auto, normal, maximum, minimum or 1 to 100"
 msgstr ""
 
-#: crates/picco/src/cli/mod.rs:86
+#: crates/picco/src/cli/mod.rs:89
 msgid "--watermark TEXT"
 msgstr ""
 
-#: crates/picco/src/cli/mod.rs:86
+#: crates/picco/src/cli/mod.rs:89
 msgid "Text in the lower right corner"
 msgstr ""
 
-#: crates/picco/src/cli/mod.rs:87
+#: crates/picco/src/cli/mod.rs:90
 msgid "Numbers before the file names"
 msgstr ""
 
-#: crates/picco/src/cli/mod.rs:88
+#: crates/picco/src/cli/mod.rs:91
 msgid "The order of the photos"
 msgstr ""
 
-#: crates/picco/src/cli/mod.rs:89
+#: crates/picco/src/cli/mod.rs:92
 msgid "Only starred photos"
 msgstr ""
 
-#: crates/picco/src/cli/mod.rs:90
+#: crates/picco/src/cli/mod.rs:93
 msgid "Hidden photos, too"
 msgstr ""
 
-#: crates/picco/src/cli/mod.rs:91
+#: crates/picco/src/cli/mod.rs:94
 msgid "Copy videos, take the first frame, or encode MP4"
 msgstr ""
 
-#: crates/picco/src/cli/mod.rs:92
+#: crates/picco/src/cli/mod.rs:95
 msgid "Print only errors"
 msgstr ""
 
-#: crates/picco/src/cli/mod.rs:93
+#: crates/picco/src/cli/mod.rs:96
 msgid "Show all of this in the terminal"
 msgstr ""
 
-#: crates/picco/src/cli/mod.rs:97
+#: crates/picco/src/cli/mod.rs:100
 msgid "Other commands; each has its own --help"
 msgstr ""
 
-#: crates/picco/src/cli/mod.rs:99
+#: crates/picco/src/cli/mod.rs:102
 msgid "Find photos by name, tag, date, place or color"
 msgstr ""
 
-#: crates/picco/src/cli/mod.rs:100
+#: crates/picco/src/cli/mod.rs:103
 msgid "Show what is known of a photo"
 msgstr ""
 
-#: crates/picco/src/cli/mod.rs:101
+#: crates/picco/src/cli/mod.rs:104
 msgid "Change tags, stars and captions of many photos"
 msgstr ""
 
-#: crates/picco/src/cli/mod.rs:102
+#: crates/picco/src/cli/mod.rs:105
 msgid "Turn photos"
 msgstr ""
 
-#: crates/picco/src/cli/mod.rs:103
+#: crates/picco/src/cli/mod.rs:106
 msgid "Put photos on one page"
 msgstr ""
 
-#: crates/picco/src/cli/mod.rs:104
+#: crates/picco/src/cli/mod.rs:107
 msgid "Make a film of photos"
 msgstr ""
 
-#: crates/picco/src/cli/mod.rs:105
+#: crates/picco/src/cli/mod.rs:108
 msgid "Find files that are the same"
 msgstr ""
 
-#: crates/picco/src/cli/mod.rs:106
+#: crates/picco/src/cli/mod.rs:109
 msgid "Show and change the folders of the library"
+msgstr ""
+
+#: crates/picco/src/cli/mod.rs:110
+msgid "Let an AI agent work with the library (MCP)"
 msgstr ""
 
 #: crates/picco/src/collage_view.rs:121

@@ -478,6 +478,7 @@ on the picture also pauses and plays it, and ▶ / ⏸ show when the mouse moves
 | `picco movie --to FILE.mp4 FOLDER…` | make a film of photos (needs ffmpeg) |
 | `picco duplicates` | find files that are the same; nothing is deleted |
 | `picco folders` | show, `--add` and `--remove` the folders of the library |
+| `picco mcp` | let an AI agent work with the library, see below |
 | `picco -h`, `--help`, `picco help` | help; each command has its own `--help` |
 | `picco -v`, `-V`, `--version` | the version |
 | `picco -- …` | names that start with a dash are files, too |
@@ -495,6 +496,29 @@ picco list --starred -0 | xargs -0 picco export --to ~/Best
 picco tag --add club --remove party ~/Pictures/Club
 picco list --json --place Tallinn | jq '.[].path'
 ```
+
+## AI agents (MCP)
+
+`picco mcp` is a server of the [Model Context Protocol](https://modelcontextprotocol.io):
+an AI agent can find photos, look at them, sort them into albums and tag them for
+you. The agent's program starts it; Picco itself need not be open. For Claude Code:
+
+```sh
+claude mcp add picco -- picco mcp
+```
+
+For other programs, in their list of MCP servers (with the full path if `picco`
+is not on `PATH`):
+
+```json
+{ "mcpServers": { "picco": { "command": "picco", "args": ["mcp"] } } }
+```
+
+The agent sees only the photos in the library. It can change stars, tags,
+captions, albums, turns and what is hidden, all of it in `.picasa.ini`, and
+export copies into a new folder. It cannot change, move or delete the photos
+themselves. Picco sends nothing anywhere, but the agent does: photos and details
+it looks at go to the AI service it works with.
 
 ## Keyboard shortcuts
 
