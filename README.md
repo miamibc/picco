@@ -56,7 +56,7 @@ newest version, once a day; that can be switched off.
   warmify, film grain, soft focus, glow, Lomo, Holga, HDR-ish, Polaroid, pencil
   sketch and more, each previewed on a small copy of your photo.
 - Every edit is non-destructive and stored the way Picasa stored it;
-  **Original** shows the photo before edits while the button is held.
+  **Compare** shows the original and the edited photo side by side.
 
 <img src="docs/screenshots/picco-2.webp#gh-dark-mode-only" width="100%" alt="Editing: basic fixes, tuning and effects">
 <img src="docs/screenshots/picco-2-light.webp#gh-light-mode-only" width="100%" alt="Editing: basic fixes, tuning and effects">
@@ -256,8 +256,12 @@ tests), `make testdata` (a test library in `testdata/library`, see
 - Above the photo is a line about it: name, date taken (from EXIF; for MP4 and
   MOV videos, when they were recorded; otherwise the file date), size in pixels (after a crop — the original
   one too) and file size; for a video — frame size and duration.
-- **Original** at the bottom (or the **\\** key): while the button is held, you
-  see the photo without edits — handy for comparing before and after.
+- **Compare** at the bottom puts the original beside the edited photo: the
+  original on the left of a line, the edited photo on the right, and the line
+  can be dragged. The button turns into **Original**; a click on it, or
+  **Esc**, ends the comparison. While the button is held, you see just the
+  photo without edits. The **\\** key does the same: tap it to compare, hold it
+  for the original.
 - **Undo** (**Ctrl+Z**) removes the last edit, **Redo** (**Ctrl+Y** or
   **Ctrl+Shift+Z**) brings it back. After **Undo All**, Redo brings the
   edits back one by one. A new edit clears the Redo history.
@@ -342,14 +346,14 @@ and weight; on the right are **Properties** (**Alt+Enter**), full screen and
 **⋯** — export, open in an editor, show on disk, to the trash. The round **‹**
 and **›** at the sides of the photo go to the previous and the next one. Over
 the bottom of the photo floats a bar: star, rotate, **Edit**, slideshow, where
-in the folder you are, **Original** and the zoom (**Fit**, **1:1** and the
+in the folder you are, **Compare** and the zoom (**Fit**, **1:1** and the
 percent); in a narrow window only icons stay. Under it is the caption field
 (saved on Enter).
 
 The **Edit** button opens editing, a screen of its own: at the top are **←
 Back to Viewer** (**Esc** too), the file's name with how many edits it has,
-**Undo** and **Redo**; over the photo floats **Hold for Original** (the photo
-without its edits while held down, as does **\\**) with the zoom in percent; on
+**Undo** and **Redo**; over the photo floats **Compare** (the original beside
+the edited photo; held down, the original alone, as does **\\**) with the zoom in percent; on
 the right is the editing panel (its **✕** closes it, as Back to Viewer does) with three tabs:
 
 - **Basic**, tiles two in a row: Crop (a frame you draw, move and pull by its edges and

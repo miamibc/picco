@@ -581,34 +581,39 @@ fn hold_original_to_compare() {
 
     harness.state_mut().open_file_named("a.png");
     wait_until(&mut harness, "the photo to load", |app| app.viewer_loaded());
-    assert!(harness.get_by_label("Original").accesskit_node().is_disabled(), "nothing to compare without edits");
+    assert!(harness.get_by_label("Compare").accesskit_node().is_disabled(), "nothing to compare without edits");
 
     harness.state_mut().open_file_named("c.png");
     wait_until(&mut harness, "the edited photo and its original", |app| {
         app.viewer_loaded() && app.showing_original().0
     });
-    let button = harness.get_by_label("Original").rect().center();
+    let button = harness.get_by_label("Compare").rect().center();
     harness.drag_at(button);
     harness.step();
     harness.step();
     assert_eq!(harness.state().showing_original(), (true, true), "held down");
     screenshot(&mut harness, "original");
+    // Held for longer than a click takes.
+    harness.run_steps(30);
     harness.drop_at(button);
     harness.step();
     harness.step();
     assert_eq!(harness.state().showing_original(), (true, false), "let go");
+    assert_eq!(harness.state().comparing(), None, "holding is not a click");
 
     harness.key_down(Key::Backslash);
     harness.step();
     assert!(harness.state().showing_original().1, "the backslash key works too");
+    harness.run_steps(30);
     harness.key_up(Key::Backslash);
     harness.step();
+    assert_eq!(harness.state().comparing(), None, "holding the key is not a tap");
     assert!(!harness.state().showing_original().1);
 
     // While editing, the bar holds only the comparison and the zoom.
     harness.get_by_label("Edit").click();
     harness.run_steps(4);
-    let idle = harness.get_by_label("Hold for Original").rect();
+    let idle = harness.get_by_label("Compare").rect();
     let button = idle.center();
     harness.drag_at(button);
     harness.step();
@@ -622,7 +627,46 @@ fn hold_original_to_compare() {
     harness.step();
     harness.step();
     assert_eq!(harness.state().showing_original(), (true, false));
-    harness.get_by_label("Hold for Original");
+}
+
+#[test]
+fn compares_with_the_original_side_by_side() {
+    let fixture = Fixture::new("compare");
+    let ini = fixture.ini() + "[c.png]\r\nfilters=crop64=1,20002000e000e000;bw=1;\r\n";
+    std::fs::write(fixture.dir.join(".picasa.ini"), ini).unwrap();
+    let mut harness = harness(&fixture.dir);
+    wait_until(&mut harness, "the folder scan", |app| app.folder_count() == 1);
+    harness.state_mut().open_file_named("c.png");
+    wait_until(&mut harness, "the photo and its original", |app| app.viewer_loaded() && app.showing_original().0);
+    harness.get_by_label("Compare").click();
+    wait_until(&mut harness, "the comparison", |app| app.comparing() == Some(0.5));
+    harness.run_steps(3);
+    harness.get_by_label("Original");
+    let photo = harness.get_by_label("Photo").rect();
+    let line = harness.get_by_role(egui::Role::Splitter).rect().center();
+    assert!((line.x - photo.center().x).abs() < 1.0);
+    let to = egui::pos2(photo.left() + photo.width() * 0.25, line.y);
+    harness.drag_at(line);
+    harness.step();
+    harness.hover_at(to);
+    harness.step();
+    harness.step();
+    harness.drop_at(to);
+    harness.run_steps(2);
+    let split = harness.state().comparing().unwrap();
+    assert!((split - 0.25).abs() < 0.03, "{split}");
+    screenshot(&mut harness, "compare");
+
+    harness.get_by_label("Original").click();
+    harness.run_steps(3);
+    assert_eq!(harness.state().comparing(), None, "the button ends it");
+    harness.key_press(Key::Backslash);
+    harness.run_steps(3);
+    assert!(harness.state().comparing().is_some());
+    harness.key_press(Key::Escape);
+    harness.run_steps(3);
+    assert_eq!(harness.state().comparing(), None, "so does Esc");
+    harness.get_by_label("Compare");
 }
 
 #[test]

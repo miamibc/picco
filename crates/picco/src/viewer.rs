@@ -80,6 +80,8 @@ pub enum ViewerAction {
 
 /// Photos prepared ahead on each side of the one on screen.
 pub const AHEAD: usize = 2;
+/// Compare pressed for longer than this, in seconds, was held, not clicked.
+const HOLD: f64 = 0.3;
 
 /// A photo decoded and rendered with its edits, ready to show.
 struct Prepared {
@@ -250,8 +252,17 @@ pub struct Viewer {
     /// The photo without its edits (rotation kept), for before/after.
     original: Option<(RenderKey, egui::TextureHandle)>,
     original_job: Option<(RenderKey, Receiver<egui::ColorImage>)>,
-    /// Whether "Original" is held down this frame.
+    /// Whether the original is shown alone: Compare is held down this frame.
     show_original: bool,
+    /// Since when Compare is pressed.
+    compare_pressed: Option<f64>,
+    /// Comparing with the original: how far across the photo the line
+    /// between the two is, 0 to 1.
+    compare: Option<f32>,
+    /// The photo cropped and straightened but without its other edits, so
+    /// that it lies exactly over the edited one while comparing.
+    aligned: Option<(RenderKey, egui::TextureHandle)>,
+    aligned_job: Option<(RenderKey, Receiver<egui::ColorImage>)>,
     /// Full-screen viewing: just the photo, no panels.
     full_screen: bool,
     /// What is behind the photo in full screen.
@@ -363,6 +374,9 @@ impl Viewer {
             self.detail_job = None;
             self.original = None;
             self.original_job = None;
+            self.aligned = None;
+            self.aligned_job = None;
+            self.compare = None;
             self.redo.clear();
             let size =
                 (file.kind == MediaKind::Photo).then(|| picco_core::image::image_dimensions(&file.path).ok()).flatten();
@@ -427,6 +441,7 @@ impl Viewer {
         let meta = self.effective_meta(file);
         self.update_rendering(ui.ctx(), file, &meta);
         self.update_original(ui.ctx(), file);
+        self.update_aligned(ui.ctx(), &file.path, &meta);
         let picture_action = egui::CentralPanel::no_frame().show(ui, |ui| self.picture(ui, &meta, position)).inner;
         self.update_detail(ui.ctx(), file, &meta);
         if action.is_none() && picture_action.is_some() {
@@ -484,6 +499,10 @@ impl Viewer {
             if redo {
                 return self.redo(file);
             }
+        }
+        if self.compare.is_some() && !self.full_screen && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.compare = None;
+            return None;
         }
         if self.editing && !self.full_screen && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.editing = false;
@@ -574,30 +593,12 @@ impl Viewer {
             ui.painter().vline(rect.center().x, rect.y_range(), egui::Stroke::new(1.0, p.float_line));
         };
         if self.is_editing(file) {
-            // Held down, the photo without its edits; then the zoom.
-            let held = std::mem::take(&mut self.show_original);
+            // The comparison with the original, then the zoom.
             if self.tool.is_none() {
-                let edited = self.texture.is_some() && !file.meta.filters.0.is_empty();
-                let label = if held { tr!("Original") } else { tr!("Hold for Original") };
-                // As wide as the longer of its two words, so it keeps its
-                // size when pressed and the bar does not jump.
-                let font = egui::TextStyle::Button.resolve(ui.style());
-                let words = |text: &str| {
-                    ui.painter().layout_no_wrap(text.to_owned(), font.clone(), egui::Color32::WHITE).size().x
-                };
-                let spacing = ui.spacing();
-                let width = icons::SIZE
-                    + spacing.icon_spacing
-                    + 2.0 * spacing.button_padding.x
-                    + words(tr!("Original")).max(words(tr!("Hold for Original")));
-                let button = egui::Button::new((icons::atom(icons::COMPARE), label)).frame_when_inactive(false);
-                let button = ui
-                    .add_enabled(edited, button.min_size(egui::vec2(width.ceil(), 36.0)))
-                    .on_hover_text(tr!("Hold to see the photo without its edits (or hold \\)"))
-                    .on_disabled_hover_text(tr!("No edits to compare with"));
-                let key_held = !ui.ctx().egui_wants_keyboard_input() && ui.input(|i| i.key_down(egui::Key::Backslash));
-                self.show_original = edited && (button.is_pointer_button_down_on() || key_held);
+                self.compare_button(ui, file, true);
                 divider(ui);
+            } else {
+                self.show_original = false;
             }
             let percent = self.zoom.unwrap_or(self.fit_zoom) * 100.0;
             ui.add_space(4.0);
@@ -674,20 +675,63 @@ impl Viewer {
         action
     }
 
-    /// Original, held down to compare, and the zoom; none while a tool is open.
+    /// Compare: a click shows the original beside the edited photo, with a
+    /// line between them to drag, and a click on the button, Original by then,
+    /// goes back. Held down, it shows the original alone. So does the \ key.
+    fn compare_button(&mut self, ui: &mut egui::Ui, file: &MediaFile, icon: bool) {
+        let edited = self.texture.is_some() && !file.meta.filters.0.is_empty();
+        let held = std::mem::take(&mut self.show_original);
+        let label = if held || self.compare.is_some() { tr!("Original") } else { tr!("Compare") };
+        // As wide as the longer of its two words, so it keeps its size and
+        // the bar does not jump.
+        let font = egui::TextStyle::Button.resolve(ui.style());
+        let words =
+            |text: &str| ui.painter().layout_no_wrap(text.to_owned(), font.clone(), egui::Color32::WHITE).size().x;
+        let spacing = ui.spacing();
+        let icon_width = if icon { icons::SIZE + spacing.icon_spacing } else { 0.0 };
+        let width = icon_width + 2.0 * spacing.button_padding.x + words(tr!("Original")).max(words(tr!("Compare")));
+        let button =
+            if icon { egui::Button::new((icons::atom(icons::COMPARE), label)) } else { egui::Button::new(label) };
+        let button = button.frame_when_inactive(false).selected(self.compare.is_some());
+        let hint = if self.compare.is_some() {
+            tr!("Click to end the comparison, hold to see the original alone; the \\ key does the same")
+        } else {
+            tr!("Click to compare with the original side by side, hold to see it alone; the \\ key does the same")
+        };
+        let button = ui
+            .add_enabled(edited, button.min_size(egui::vec2(width.ceil(), 36.0)))
+            .on_hover_text(hint)
+            .on_disabled_hover_text(tr!("No edits to compare with"));
+        let now = ui.input(|i| i.time);
+        // The \ key does the same as the button.
+        let keys_free = !ui.ctx().egui_wants_keyboard_input();
+        let (key_held, key_released) =
+            ui.input(|i| (i.key_down(egui::Key::Backslash), i.key_released(egui::Key::Backslash)));
+        let down = button.is_pointer_button_down_on() || (keys_free && key_held);
+        if down {
+            self.compare_pressed.get_or_insert(now);
+        }
+        let long = self.compare_pressed.is_some_and(|since| now - since >= HOLD);
+        if edited && !long && (button.clicked() || (keys_free && key_released)) {
+            self.compare = if self.compare.is_some() { None } else { Some(0.5) };
+        }
+        if !down {
+            self.compare_pressed = None;
+        }
+        if self.texture.is_some() && !edited {
+            self.compare = None;
+        }
+        self.show_original = edited && down;
+    }
+
+    /// Compare and the zoom; none while a tool is open.
     fn original_and_zoom(&mut self, ui: &mut egui::Ui, file: &MediaFile) {
-        self.show_original = false;
         if self.tool.is_some() {
+            self.show_original = false;
             return;
         }
         let ready = self.texture.is_some();
-        let edited = ready && !file.meta.filters.0.is_empty();
-        let button = ui
-            .add_enabled(edited, egui::Button::new(tr!("Original")).frame_when_inactive(false))
-            .on_hover_text(tr!("Hold to see the photo without its edits (or hold \\)"))
-            .on_disabled_hover_text(tr!("No edits to compare with"));
-        let key_held = !ui.ctx().egui_wants_keyboard_input() && ui.input(|i| i.key_down(egui::Key::Backslash));
-        self.show_original = edited && (button.is_pointer_button_down_on() || key_held);
+        self.compare_button(ui, file, false);
         self.zoom_controls(ui, ready);
     }
 
@@ -1423,6 +1467,9 @@ impl Viewer {
             let rect = egui::Rect::from_center_size(area.center() + self.pan, shown);
             // The full-resolution picture, once ready, replaces the magnified working copy.
             let detail = self.detail.as_ref().filter(|(detail_key, _)| detail_key == &key && self.zoom.is_some());
+            let comparing = self.compare.filter(|_| self.tool.is_none() && !self.full_screen && !self.show_original);
+            // Both sides of a comparison are equally sharp.
+            let detail = detail.filter(|_| comparing.is_none());
             let shown_texture = detail.map_or(texture.id(), |(_, t)| t.id());
             match self.original.as_ref().filter(|(original_key, _)| self.show_original && original_key.0 == key.0) {
                 // Before/after: the unedited photo, at the same zoom, around
@@ -1433,15 +1480,7 @@ impl Viewer {
                     let scale = if self.zoom.is_some() { scale } else { fit };
                     let rect = egui::Rect::from_center_size(rect.center(), size * scale);
                     ui.painter().with_clip_rect(area).image(original.id(), rect, grid::full_uv(), egui::Color32::WHITE);
-                    let at = area.left_top() + egui::vec2(12.0, 10.0);
-                    let font = egui::FontId::proportional(16.0);
-                    let galley = ui.painter().layout_no_wrap(tr!("Original").to_owned(), font, egui::Color32::WHITE);
-                    ui.painter().rect_filled(
-                        egui::Rect::from_min_size(at, galley.size()).expand(6.0),
-                        4.0,
-                        egui::Color32::from_black_alpha(160),
-                    );
-                    ui.painter().galley(at, galley, egui::Color32::WHITE);
+                    paint_label(ui.painter(), area, egui::Align2::LEFT_TOP, tr!("Original"));
                 }
                 None => match self.spin.as_ref() {
                     Some(spin) => {
@@ -1482,6 +1521,11 @@ impl Viewer {
                 let icon = if response.dragged() { egui::CursorIcon::Grabbing } else { egui::CursorIcon::Grab };
                 response.clone().on_hover_cursor(icon);
             }
+            if let Some(split) = comparing
+                && self.spin.is_none()
+            {
+                self.compare = Some(self.paint_comparison(ui, area, rect, scale, split));
+            }
             match &mut self.tool {
                 Some((_, Tool::Crop(crop))) => {
                     crop.interact(&response, rect, size);
@@ -1520,6 +1564,69 @@ impl Viewer {
             return Some(ViewerAction::Close);
         }
         action
+    }
+
+    /// The original over the left part of the edited photo at `rect`, and the
+    /// line between them; returns where that is after dragging.
+    fn paint_comparison(
+        &self,
+        ui: &mut egui::Ui,
+        area: egui::Rect,
+        rect: egui::Rect,
+        scale: f32,
+        mut split: f32,
+    ) -> f32 {
+        // Zoomed in, the line crosses what is seen of the photo.
+        let seen = rect.intersect(area);
+        let strip = |split: f32| {
+            let x = egui::lerp(seen.x_range(), split);
+            egui::Rect::from_x_y_ranges(x - 12.0..=x + 12.0, seen.y_range())
+        };
+        let line = ui.interact(strip(split), ui.scope_id().with("compare line"), egui::Sense::drag());
+        line.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Splitter, true, tr!("Compare")));
+        if let Some(pointer) = line.interact_pointer_pos()
+            && line.dragged()
+        {
+            split = ((pointer.x - seen.left()) / seen.width().max(1.0)).clamp(0.0, 1.0);
+        }
+        let line = line.on_hover_and_drag_cursor(egui::CursorIcon::ResizeHorizontal);
+        let x = strip(split).center().x;
+        let path = self.texture.as_ref().map(|((path, _), _)| path);
+        let of_photo = |picture: &'_ &(RenderKey, egui::TextureHandle)| Some(&picture.0.0) == path;
+        // Cropped alone, the two would look the same: then the whole original.
+        let whole = self.aligned.as_ref().filter(of_photo).is_some_and(|(key, _)| self.is_shown(key));
+        let original = if whole { &self.original } else { &self.aligned };
+        if let Some((_, original)) = original.as_ref().filter(of_photo) {
+            let placed = egui::Rect::from_center_size(rect.center(), original.size_vec2() * scale);
+            let left = area.with_max_x(x);
+            let painter = ui.painter().with_clip_rect(left);
+            // Nothing of the edited photo shows through where sizes differ.
+            painter.rect_filled(left, 0.0, crate::theme::palette(ui).stage);
+            painter.image(original.id(), placed, grid::full_uv(), egui::Color32::WHITE);
+        }
+        let sides = [
+            (area.with_max_x(x), egui::Align2::LEFT_TOP, tr!("Original")),
+            (area.with_min_x(x), egui::Align2::RIGHT_TOP, tr!("Edited")),
+        ];
+        for (side, corner, text) in sides {
+            paint_label(&ui.painter().with_clip_rect(side), side.intersect(seen), corner, text);
+        }
+        let painter = ui.painter().with_clip_rect(area);
+        let shade = egui::Color32::from_black_alpha(110);
+        painter.vline(x, seen.y_range(), egui::Stroke::new(4.0, shade));
+        painter.vline(x, seen.y_range(), egui::Stroke::new(2.0, egui::Color32::WHITE));
+        let knob = egui::pos2(x, seen.center().y);
+        let radius = if line.hovered() || line.dragged() { 17.0 } else { 15.0 };
+        painter.circle(knob, radius, egui::Color32::WHITE, egui::Stroke::new(1.0, shade));
+        for (icon, dx) in [(icons::CHEVRON_LEFT, -5.5), (icons::CHEVRON_RIGHT, 5.5)] {
+            icons::paint(&painter, knob + egui::vec2(dx, 0.0), icon, 14.0, egui::Color32::BLACK);
+        }
+        split
+    }
+
+    /// Whether the picture on screen has just these edits.
+    fn is_shown(&self, key: &RenderKey) -> bool {
+        self.texture.as_ref().is_some_and(|(shown, _)| shown == key)
     }
 
     /// The average colour of the photo on screen with its edits; while it
@@ -1621,6 +1728,35 @@ impl Viewer {
             ctx.request_repaint();
         });
         self.original_job = Some((key, rx));
+    }
+
+    /// While comparing, renders the photo with only the edits that move its
+    /// parts about, again whenever those change.
+    fn update_aligned(&mut self, ctx: &egui::Context, path: &std::path::Path, meta: &PhotoMeta) {
+        if let Some((key, rx)) = &self.aligned_job
+            && let Ok(image) = rx.try_recv()
+        {
+            let texture = ctx.load_texture("viewer aligned original", image, egui::TextureOptions::LINEAR);
+            self.aligned = Some((key.clone(), texture));
+            self.aligned_job = None;
+        }
+        if self.compare.is_none() || self.aligned_job.is_some() {
+            return;
+        }
+        let Some((_, base, scale)) = self.base.as_ref().filter(|(of, ..)| of == path) else { return };
+        let mut meta = meta.clone();
+        meta.filters.0.retain(|f| matches!(f.id.as_str(), "crop64" | "tilt"));
+        let key: RenderKey = (path.to_path_buf(), format!("{}|{}", meta.rotate, meta.filters));
+        if self.aligned.as_ref().is_some_and(|(made, _)| *made == key) {
+            return;
+        }
+        let (tx, rx) = channel();
+        let (base, scale, ctx) = (Arc::clone(base), *scale, ctx.clone());
+        std::thread::spawn(move || {
+            let _ = tx.send(color_image(render::apply_edits_scaled((*base).clone(), &meta, scale)));
+            ctx.request_repaint();
+        });
+        self.aligned_job = Some((key, rx));
     }
 
     /// Renders the photo at full resolution in the background when the zoom
@@ -1918,6 +2054,13 @@ impl Viewer {
         self.player.state()
     }
 
+    /// How far across the line of the comparison is, once the original is
+    /// ready beside it.
+    #[cfg(test)]
+    pub fn comparing(&self) -> Option<f32> {
+        self.compare.filter(|_| self.aligned.is_some())
+    }
+
     /// Whether the unedited photo is ready and being shown.
     #[cfg(test)]
     pub fn showing_original(&self) -> (bool, bool) {
@@ -2065,6 +2208,17 @@ fn into_prepared(ctx: &egui::Context, key: RenderKey, result: PreparedResult) ->
     let Made { base, scale, image } = result?;
     let texture = ctx.load_texture("viewer", image, egui::TextureOptions::LINEAR);
     Ok(Prepared { base, scale, texture: (key.clone(), texture), key, preview: None, sharp: None })
+}
+
+/// Words on a dark plate in a corner of the photo, if there is room.
+fn paint_label(painter: &egui::Painter, area: egui::Rect, corner: egui::Align2, text: &str) {
+    let galley = painter.layout_no_wrap(text.to_owned(), egui::FontId::proportional(16.0), egui::Color32::WHITE);
+    if galley.size().x + 24.0 > area.width() || galley.size().y + 20.0 > area.height() {
+        return;
+    }
+    let rect = corner.align_size_within_rect(galley.size(), area.shrink2(egui::vec2(12.0, 10.0)));
+    painter.rect_filled(rect.expand(6.0), 4.0, egui::Color32::from_black_alpha(160));
+    painter.galley(rect.min, galley, egui::Color32::WHITE);
 }
 
 /// The size of the smaller copy of `base`, and how many of `base`'s pixels

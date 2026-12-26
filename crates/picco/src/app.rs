@@ -4625,6 +4625,10 @@ impl PiccoApp {
         self.viewer.showing_original()
     }
 
+    pub fn comparing(&self) -> Option<f32> {
+        self.viewer.comparing()
+    }
+
     pub fn backdrop(&self) -> Backdrop {
         self.viewer.backdrop
     }
@@ -4969,6 +4973,7 @@ const SHORTCUTS: &[(&str, &[(&str, &str)])] = &[
             ("F, F11", tr_mark!("Full screen")),
             ("B", tr_mark!("Backdrop in full screen: black, white, the photo's average color")),
             ("Ctrl+Z / Ctrl+Y", tr_mark!("Undo / redo an edit")),
+            ("\\", tr_mark!("Compare with the original")),
             (tr_mark!("\\ (hold)"), tr_mark!("Show the original")),
         ],
     ),
