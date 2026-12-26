@@ -1785,6 +1785,25 @@ fn settings_come_back_next_time() {
 }
 
 #[test]
+fn command_line_window() {
+    let fixture = Fixture::new("commands");
+    let mut harness = harness(&fixture.dir);
+    wait_until(&mut harness, "the folder scan", |app| app.folder_count() == 1);
+    open_menu(&mut harness, "Help");
+    harness.step();
+    harness.step();
+    harness.get_by_label("Command Line").click();
+    harness.step();
+    harness.step();
+    harness.get_by_label("picco -h, --help");
+    harness.run_steps(5);
+    screenshot(&mut harness, "commands");
+    harness.key_press(Key::Escape);
+    harness.step();
+    assert!(harness.query_by_label("picco -h, --help").is_none());
+}
+
+#[test]
 fn keyboard_shortcuts_window() {
     let fixture = Fixture::new("shortcuts");
     let mut harness = harness(&fixture.dir);

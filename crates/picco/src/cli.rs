@@ -1,5 +1,5 @@
-//! `picco export`: photos with their edits into a folder, without a window,
-//! for scripts. Its words are English whatever the interface speaks, so that
+//! The command line: what the words after `picco` ask for, and `picco export`:
+//! photos with their edits into a folder, without a window, for scripts. Its words are English whatever the interface speaks, so that
 //! scripts can count on them.
 
 use picco_core::export::{self, ExportOptions, Quality, Videos};
@@ -7,9 +7,58 @@ use picco_core::library::{self, MediaFile};
 use picco_core::media::MediaKind;
 use std::ffi::OsString;
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 const HELP: &str = "\
+Usage: picco [FOLDERS/PHOTOS...]
+       picco export --to DIR [options] FOLDERS/FILES...
+
+Opens Picco, the photo organizer. Folders are added to the library; the first
+photo opens at once. If Picco runs already, it gets them.
+
+  export                write photos with their edits into a folder, without a
+                        window; see picco export --help
+  help [export]         this text, or the one about export
+  -h, --help            this text
+  -v, -V, --version     the version
+  --                    what follows is folders and photos, even if it starts
+                        with a dash
+
+A folder called \"export\", \"help\" or \"version\" opens as ./export and so on.
+The exit code is 0 when all went well, 2 when the command is wrong.
+";
+
+/// The Help > Command Line list.
+pub const COMMANDS: &[(&str, &[(&str, &str)])] = &[
+    (
+        "Picco",
+        &[
+            (tr_mark!("picco FOLDER…"), tr_mark!("Add folders to the library")),
+            (tr_mark!("picco PHOTO…"), tr_mark!("Open a photo")),
+            ("picco -h, --help", tr_mark!("Show help on the command line")),
+            ("picco -v, -V, --version", tr_mark!("Show the version")),
+            ("picco -- …", tr_mark!("Take names that start with a dash as files")),
+        ],
+    ),
+    (
+        "picco export",
+        &[
+            (tr_mark!("picco export --to DIR FOLDER…"), tr_mark!("Write photos with their edits into a folder")),
+            ("--max-side N", tr_mark!("Longest side in pixels")),
+            ("--quality Q", tr_mark!("JPEG quality: auto, normal, maximum, minimum or 1 to 100")),
+            (tr_mark!("--watermark TEXT"), tr_mark!("Text in the lower right corner")),
+            ("--numbers", tr_mark!("Numbers before the file names")),
+            ("--sort name|date", tr_mark!("The order of the photos")),
+            ("--starred", tr_mark!("Only starred photos")),
+            ("--hidden", tr_mark!("Hidden photos, too")),
+            ("--videos copy|frame|mp4", tr_mark!("Copy videos, take the first frame, or encode MP4")),
+            ("-q, --quiet", tr_mark!("Print only errors")),
+            ("-h, --help", tr_mark!("Show all of this in the terminal")),
+        ],
+    ),
+];
+
+const EXPORT_HELP: &str = "\
 Usage: picco export --to DIR [options] FOLDERS/FILES...
 
 Writes photos as JPEG with all their edits from .picasa.ini. A folder is
@@ -30,8 +79,8 @@ overwritten: the new one gets a number after its name.
                         copy videos as they are (the default), take the first
                         frame as a photo, or encode MP4 (H.264) cut at the trim
                         points; mp4 follows --max-side and --quality
-  --quiet               only errors
-  --help                this text
+  -q, --quiet           only errors
+  -h, --help            this text
 
 The exit code is 0 when all went well, 1 when a file failed, 2 when the command
 is wrong.
@@ -48,10 +97,62 @@ struct Job {
     paths: Vec<PathBuf>,
 }
 
-/// Whether the command line asks for an export rather than a window. A
-/// folder that is really called "export" still opens on its own.
-pub fn wanted(args: &[OsString]) -> bool {
-    args.first().is_some_and(|a| a == "export") && (args.len() > 1 || !Path::new("export").exists())
+/// What a command line asks for.
+#[derive(Debug, PartialEq)]
+pub enum Asked {
+    /// The window, with these photos and folders: all exist, and their paths
+    /// are full, so that they mean the same wherever Picco starts next.
+    Window(Vec<PathBuf>),
+    /// `picco export`, with what follows the word.
+    Export(Vec<OsString>),
+    /// Only this text.
+    Print(String),
+    /// Nothing; this is what is wrong.
+    Wrong(String),
+}
+
+pub fn read(args: &[OsString]) -> Asked {
+    // A folder that is really called "export" still opens on its own.
+    let command = args.first().and_then(|a| a.to_str()).filter(|a| args.len() > 1 || !Path::new(a).exists());
+    match command {
+        Some("export") => return Asked::Export(args[1..].to_vec()),
+        Some("help") => match args.get(1) {
+            None => return Asked::Print(HELP.into()),
+            Some(about) if about == "export" => return Asked::Print(EXPORT_HELP.into()),
+            Some(about) => return Asked::Wrong(format!("no help on {}", about.to_string_lossy())),
+        },
+        Some("version") if args.len() == 1 => return Asked::Print(version()),
+        _ => {}
+    }
+    let mut paths = Vec::new();
+    let mut only_paths = false;
+    for arg in args {
+        let text = arg.to_string_lossy();
+        match &*text {
+            _ if only_paths || !text.starts_with('-') => match full_path(Path::new(arg)) {
+                Some(path) => paths.push(path),
+                None => return Asked::Wrong(format!("{text}: no such file or folder")),
+            },
+            "--" => only_paths = true,
+            "-h" | "--help" => return Asked::Print(HELP.into()),
+            "-v" | "-V" | "--version" => return Asked::Print(version()),
+            _ => return Asked::Wrong(format!("unknown option {text}")),
+        }
+    }
+    Asked::Window(paths)
+}
+
+fn version() -> String {
+    format!("picco {}\n", env!("PICCO_VERSION"))
+}
+
+/// The path from the root, of something that exists. Links stay as they are
+/// given, unless `..` has to be followed through them.
+fn full_path(path: &Path) -> Option<PathBuf> {
+    let full = std::path::absolute(path).ok().filter(|p| p.exists())?;
+    let full = if full.components().any(|c| c == Component::ParentDir) { full.canonicalize().ok()? } else { full };
+    // Without the slash at the end.
+    Some(full.components().collect())
 }
 
 /// Runs `picco export` with what follows the word; returns the exit code.
@@ -59,7 +160,7 @@ pub fn export(args: &[OsString], out: &mut impl Write, err: &mut impl Write) -> 
     let job = match parse(args) {
         Ok(Some(job)) => job,
         Ok(None) => {
-            let _ = write!(out, "{HELP}");
+            let _ = write!(out, "{EXPORT_HELP}");
             return 0;
         }
         Err(message) => {
@@ -150,7 +251,7 @@ fn parse(args: &[OsString]) -> Result<Option<Job>, String> {
     let mut only_paths = false;
     while let Some(arg) = args.next() {
         let text = arg.to_string_lossy();
-        if only_paths || !text.starts_with("--") {
+        if only_paths || !text.starts_with('-') {
             job.paths.push(arg.into());
             continue;
         }
@@ -158,7 +259,7 @@ fn parse(args: &[OsString]) -> Result<Option<Job>, String> {
             Some((name, value)) => (name, Some(OsString::from(value))),
             None => (&*text, None),
         };
-        let flag = matches!(name, "--" | "--help" | "--numbers" | "--starred" | "--hidden" | "--quiet");
+        let flag = matches!(name, "--" | "-h" | "--help" | "--numbers" | "--starred" | "--hidden" | "-q" | "--quiet");
         if flag && joined.is_some() {
             return Err(format!("{name} takes no value"));
         }
@@ -167,11 +268,11 @@ fn parse(args: &[OsString]) -> Result<Option<Job>, String> {
         let wrong = |value: &str| format!("{name}: {value:?} is not one of its values");
         match name {
             "--" => only_paths = true,
-            "--help" => return Ok(None),
+            "-h" | "--help" => return Ok(None),
             "--numbers" => job.options.numbers = true,
             "--starred" => job.starred = true,
             "--hidden" => job.hidden = true,
-            "--quiet" => job.quiet = true,
+            "-q" | "--quiet" => job.quiet = true,
             "--to" => job.to = value()?.into(),
             "--watermark" => job.options.watermark = Some(words(value()?)),
             "--max-side" => {
@@ -264,6 +365,45 @@ mod tests {
             let (code, _, err) = run(args);
             assert!(code == 2 && err.contains(says), "{args:?}: {err}");
         }
-        assert!(run(&["--help"]).1.starts_with("Usage: picco export"));
+        for help in ["--help", "-h"] {
+            assert!(run(&[help]).1.starts_with("Usage: picco export"));
+        }
+        assert!(run(&["-x"]).2.contains("unknown option -x"));
+    }
+
+    fn asked(args: &[&str]) -> Asked {
+        read(&args.iter().map(OsString::from).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn answers_the_usual_options() {
+        for args in [&["-h"][..], &["--help"], &["help"]] {
+            assert_eq!(asked(args), Asked::Print(HELP.into()));
+        }
+        assert_eq!(asked(&["help", "export"]), Asked::Print(EXPORT_HELP.into()));
+        for args in ["-v", "-V", "--version", "version"] {
+            assert_eq!(asked(&[args]), Asked::Print(format!("picco {}\n", env!("PICCO_VERSION"))));
+        }
+        assert_eq!(asked(&["export", "-q"]), Asked::Export(vec!["-q".into()]));
+        assert_eq!(asked(&["--nonsense"]), Asked::Wrong("unknown option --nonsense".into()));
+    }
+
+    #[test]
+    fn opens_only_what_exists_by_its_full_path() {
+        assert_eq!(asked(&[]), Asked::Window(vec![]));
+        // Tests run in the crate's folder.
+        let here = std::env::current_dir().unwrap();
+        let text = |asked: Asked| match asked {
+            Asked::Window(paths) => paths.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
+            other => panic!("{other:?}"),
+        };
+        let full = |path: &str| here.join(path).display().to_string();
+        assert_eq!(text(asked(&["src/", "./po"])), [full("src"), full("po")]);
+        assert_eq!(text(asked(&["."])), [here.display().to_string()]);
+        let up = here.parent().unwrap().canonicalize().unwrap();
+        assert_eq!(asked(&[".."]), Asked::Window(vec![up]));
+        for args in [&["no-such-folder"][..], &["--", "--version"], &["src", ""]] {
+            assert!(matches!(asked(args), Asked::Wrong(m) if m.contains("no such file")), "{args:?}");
+        }
     }
 }

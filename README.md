@@ -453,6 +453,20 @@ on the picture also pauses and plays it, and ▶ / ⏸ show when the mouse moves
   cr2, nef, arw = dcraw_emu -w -Z - {file}
   ```
 
+## Command line
+
+| Command | Action |
+| --- | --- |
+| `picco FOLDER…` | add folders to the library |
+| `picco PHOTO…` | open a photo |
+| `picco export --to DIR FOLDER…` | write photos with their edits into a folder |
+| `picco -h`, `--help`, `picco help` | help; `picco export --help` is about export |
+| `picco -v`, `-V`, `--version` | the version |
+| `picco -- …` | names that start with a dash are files, too |
+
+An unknown option or a path that is not there is an error (exit code 2), and
+Picco does not open. The list is also in **Help → Command Line**.
+
 ## Keyboard shortcuts
 
 The full list is also in the program itself: **Help → Keyboard Shortcuts**

@@ -223,6 +223,7 @@ pub struct PiccoApp {
     /// The small logo in the top bar.
     mark: Option<egui::TextureHandle>,
     show_shortcuts: bool,
+    show_commands: bool,
     /// Messages floating in the corner.
     toasts: crate::toast::Toasts,
     /// What the running folder scan is doing, shown with a spinner.
@@ -341,6 +342,7 @@ impl PiccoApp {
             logo: None,
             mark: None,
             show_shortcuts: false,
+            show_commands: false,
             toasts: Default::default(),
             scan_note: String::new(),
             told_no_ffmpeg: false,
@@ -2272,6 +2274,9 @@ impl PiccoApp {
             if ui.button(tr!("Keyboard Shortcuts")).on_hover_text("F1").clicked() {
                 self.show_shortcuts = true;
             }
+            if ui.button(tr!("Command Line")).on_hover_text("picco --help").clicked() {
+                self.show_commands = true;
+            }
             if ui.button(tr!("About Picco")).clicked() {
                 self.show_about = true;
             }
@@ -4137,6 +4142,27 @@ impl PiccoApp {
                 });
             });
             self.show_shortcuts = open && !ctx.input(|i| i.key_pressed(egui::Key::Escape));
+        }
+
+        if self.show_commands {
+            let mut open = true;
+            dialog_window(ctx, tr!("Command Line")).open(&mut open).show_dialog(ctx, |ui| {
+                egui::ScrollArea::vertical().max_height(480.0).show(ui, |ui| {
+                    ui.set_min_width(640.0);
+                    for (group, commands) in crate::cli::COMMANDS {
+                        ui.heading(crate::i18n::tr(group));
+                        egui::Grid::new(*group).num_columns(2).striped(true).show(ui, |ui| {
+                            for (command, what) in *commands {
+                                ui.monospace(crate::i18n::tr(command));
+                                ui.label(crate::i18n::tr(what));
+                                ui.end_row();
+                            }
+                        });
+                        ui.add_space(8.0);
+                    }
+                });
+            });
+            self.show_commands = open && !ctx.input(|i| i.key_pressed(egui::Key::Escape));
         }
 
         if self.show_about {

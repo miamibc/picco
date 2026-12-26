@@ -30,20 +30,18 @@ mod toast;
 mod tools;
 mod viewer;
 
+use std::io::Write;
 use std::path::PathBuf;
 
 fn main() -> eframe::Result {
     let words: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
-    if cli::wanted(&words) {
-        #[cfg(windows)]
-        speak_to_the_console();
-        picco_core::plugins::set(picco_core::config::load_plugins());
-        std::process::exit(cli::export(&words[1..], &mut std::io::stdout(), &mut std::io::stderr()));
-    }
+    let args = match cli::read(&words) {
+        cli::Asked::Window(paths) => paths,
+        asked => std::process::exit(answer(asked)),
+    };
     // Folders given on the command line are watched in addition to saved
     // ones. A photo given there ("Open with Picco") opens in the viewer; its
     // folder is shown, but not kept, unless it is in the library already.
-    let args: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
     // One Picco at a time: a later start hands its photos and folders to
     // the Picco that runs and quits.
     let first = match single::start() {
@@ -82,6 +80,29 @@ fn main() -> eframe::Result {
             Ok(Box::new(app))
         }),
     )
+}
+
+/// Does what needs no window; returns the exit code.
+fn answer(asked: cli::Asked) -> i32 {
+    #[cfg(windows)]
+    speak_to_the_console();
+    // Not `print!`, which panics when the reader (`| head`) is gone.
+    let (mut out, mut err) = (std::io::stdout(), std::io::stderr());
+    match asked {
+        cli::Asked::Window(_) => 0,
+        cli::Asked::Export(words) => {
+            picco_core::plugins::set(picco_core::config::load_plugins());
+            cli::export(&words, &mut out, &mut err)
+        }
+        cli::Asked::Print(text) => {
+            let _ = write!(out, "{text}");
+            0
+        }
+        cli::Asked::Wrong(message) => {
+            let _ = writeln!(err, "picco: {message}\nTry: picco --help");
+            2
+        }
+    }
 }
 
 /// A windowed program on Windows has no console of its own: what it prints
