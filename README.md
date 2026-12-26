@@ -28,7 +28,8 @@ newest version, once a day; that can be switched off.
   town, otherwise by country, sea or continent. The place names (GeoNames,
   Natural Earth) are built into the program.
 - Stars, captions, tags, albums with your own order, search, filters for
-  starred photos and videos, duplicate finder.
+  starred photos, videos and colors, duplicate finder.
+- New photos and folders show up by themselves when other programs add them.
 - Drag and drop between folders and albums, selection with a rectangle,
   context menus, kinetic scrolling.
 

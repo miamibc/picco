@@ -2957,7 +2957,7 @@ dependencies = [
 
 [[package]]
 name = "picco"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "arboard",
  "eframe",
@@ -2974,7 +2974,7 @@ dependencies = [
 
 [[package]]
 name = "picco-core"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "ab_glyph",
  "chrono",
