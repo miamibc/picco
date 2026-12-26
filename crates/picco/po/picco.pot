@@ -6,1239 +6,1239 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-#: crates/picco/src/app.rs:502
+#: crates/picco/src/app.rs:508
 msgid "Could not read {path}: {e}"
 msgstr ""
 
-#: crates/picco/src/app.rs:511 crates/picco/src/app.rs:3256
+#: crates/picco/src/app.rs:517 crates/picco/src/app.rs:3355
 msgid "Adding {folder}"
 msgstr ""
 
-#: crates/picco/src/app.rs:520 crates/picco/src/app.rs:737
+#: crates/picco/src/app.rs:526 crates/picco/src/app.rs:744
 msgid "Could not save the settings: {e}"
 msgstr ""
 
-#: crates/picco/src/app.rs:547
+#: crates/picco/src/app.rs:554
 msgid "Looking for photos… (they're usually hiding in Downloads)"
 msgstr ""
 
-#: crates/picco/src/app.rs:748
+#: crates/picco/src/app.rs:755
 msgid "ffmpeg not found: videos will stay mysterious"
 msgstr ""
 
-#: crates/picco/src/app.rs:803
+#: crates/picco/src/app.rs:900
 msgid "Could not save the folder list: {e}"
 msgstr ""
 
-#: crates/picco/src/app.rs:879 crates/picco/src/app.rs:2125 crates/picco/src/app.rs:2275 crates/picco/src/app.rs:2790
+#: crates/picco/src/app.rs:976 crates/picco/src/app.rs:2222 crates/picco/src/app.rs:2372 crates/picco/src/app.rs:2887
 msgid "Photo Tray"
 msgstr ""
 
-#: crates/picco/src/app.rs:882
+#: crates/picco/src/app.rs:979
 msgid "Select photos, then Hold"
 msgstr ""
 
-#: crates/picco/src/app.rs:883 crates/picco/src/app.rs:3359
+#: crates/picco/src/app.rs:980 crates/picco/src/app.rs:3458
 msgid "{photos} selected"
 msgstr ""
 
-#: crates/picco/src/app.rs:884
+#: crates/picco/src/app.rs:981
 msgid "{photos} held"
 msgstr ""
 
-#: crates/picco/src/app.rs:885
+#: crates/picco/src/app.rs:982
 msgid "{photos} held, {n} selected"
 msgstr ""
 
-#: crates/picco/src/app.rs:890 crates/picco/src/app.rs:986
+#: crates/picco/src/app.rs:987 crates/picco/src/app.rs:1083
 msgid "Hold"
 msgstr ""
 
-#: crates/picco/src/app.rs:891
+#: crates/picco/src/app.rs:988
 msgid "Keep the selection in the tray (Ctrl+H)"
 msgstr ""
 
-#: crates/picco/src/app.rs:901 crates/picco/src/app.rs:983
+#: crates/picco/src/app.rs:998 crates/picco/src/app.rs:1080
 msgid "Unhold"
 msgstr ""
 
-#: crates/picco/src/app.rs:902
+#: crates/picco/src/app.rs:999
 msgid "Take the picked or selected photos out of the tray"
 msgstr ""
 
-#: crates/picco/src/app.rs:905
+#: crates/picco/src/app.rs:1002
 msgid "Clear"
 msgstr ""
 
-#: crates/picco/src/app.rs:906
+#: crates/picco/src/app.rs:1003
 msgid "Empty the tray; the photos stay where they are"
 msgstr ""
 
-#: crates/picco/src/app.rs:935 crates/picco/src/app.rs:2249 crates/picco/src/app.rs:3402 crates/picco/src/viewer.rs:649
+#: crates/picco/src/app.rs:1032 crates/picco/src/app.rs:2346 crates/picco/src/app.rs:3501 crates/picco/src/viewer.rs:649
 msgid "Slideshow"
 msgstr ""
 
-#: crates/picco/src/app.rs:940 crates/picco/src/app.rs:3399
+#: crates/picco/src/app.rs:1037 crates/picco/src/app.rs:3498
 msgid "Export…"
 msgstr ""
 
-#: crates/picco/src/app.rs:944 crates/picco/src/app.rs:3415
+#: crates/picco/src/app.rs:1041 crates/picco/src/app.rs:3514
 msgid "Make a Collage…"
 msgstr ""
 
-#: crates/picco/src/app.rs:947 crates/picco/src/app.rs:3418
+#: crates/picco/src/app.rs:1044 crates/picco/src/app.rs:3517
 msgid "Make a Movie…"
 msgstr ""
 
-#: crates/picco/src/app.rs:951
+#: crates/picco/src/app.rs:1048
 msgid "Show Tray"
 msgstr ""
 
-#: crates/picco/src/app.rs:979 crates/picco/src/app.rs:2248
+#: crates/picco/src/app.rs:1076 crates/picco/src/app.rs:2345
 msgid "View"
 msgstr ""
 
-#: crates/picco/src/app.rs:983
+#: crates/picco/src/app.rs:1080
 msgid "Take the photo out of the tray"
 msgstr ""
 
-#: crates/picco/src/app.rs:986
+#: crates/picco/src/app.rs:1083
 msgid "Keep the photo in the tray"
 msgstr ""
 
-#: crates/picco/src/app.rs:995
+#: crates/picco/src/app.rs:1092
 msgid "Tray: {name}"
 msgstr ""
 
-#: crates/picco/src/app.rs:1202
+#: crates/picco/src/app.rs:1299
 msgid "Could not save the album: {e}"
 msgstr ""
 
-#: crates/picco/src/app.rs:1360
+#: crates/picco/src/app.rs:1457
 msgid "{photos} of this album could not be found: moved or deleted."
 msgstr ""
 
-#: crates/picco/src/app.rs:1452 crates/picco/src/app.rs:1756 crates/picco/src/app.rs:1777
+#: crates/picco/src/app.rs:1549 crates/picco/src/app.rs:1853 crates/picco/src/app.rs:1874
 msgid "Could not write {path}: {e}"
 msgstr ""
 
-#: crates/picco/src/app.rs:1458
+#: crates/picco/src/app.rs:1555
 msgid "Updated {photos}"
 msgstr ""
 
-#: crates/picco/src/app.rs:1487
+#: crates/picco/src/app.rs:1584
 msgid "Copied {files} to the clipboard"
 msgstr ""
 
-#: crates/picco/src/app.rs:1488
+#: crates/picco/src/app.rs:1585
 msgid "Could not copy to the clipboard: {e}"
 msgstr ""
 
-#: crates/picco/src/app.rs:1510
+#: crates/picco/src/app.rs:1607
 msgid "Copied {effects}"
 msgstr ""
 
-#: crates/picco/src/app.rs:1547
+#: crates/picco/src/app.rs:1644
 msgid "No duplicates. Every photo is one of a kind."
 msgstr ""
 
-#: crates/picco/src/app.rs:1548
+#: crates/picco/src/app.rs:1645
 msgid "{groups} of identical files"
 msgstr ""
 
-#: crates/picco/src/app.rs:1561
+#: crates/picco/src/app.rs:1658
 msgid "Add a folder to Picco"
 msgstr ""
 
-#: crates/picco/src/app.rs:1562
+#: crates/picco/src/app.rs:1659
 msgid "Export to folder"
 msgstr ""
 
-#: crates/picco/src/app.rs:1623
+#: crates/picco/src/app.rs:1720
 msgid "Collage saved to {path}"
 msgstr ""
 
-#: crates/picco/src/app.rs:1626
+#: crates/picco/src/app.rs:1723
 msgid "Collage saved to {path} and set as the desktop background"
 msgstr ""
 
-#: crates/picco/src/app.rs:1630
+#: crates/picco/src/app.rs:1727
 msgid "Saved, but could not set the wallpaper: {e}"
 msgstr ""
 
-#: crates/picco/src/app.rs:1697
+#: crates/picco/src/app.rs:1794
 msgid "Making a movie… popcorn recommended."
 msgstr ""
 
-#: crates/picco/src/app.rs:1715
+#: crates/picco/src/app.rs:1812
 msgid "Movie saved to {path}"
 msgstr ""
 
-#: crates/picco/src/app.rs:1718
+#: crates/picco/src/app.rs:1815
 msgid "Could not make the movie: {e}"
 msgstr ""
 
-#: crates/picco/src/app.rs:1767
+#: crates/picco/src/app.rs:1864
 msgid "Renamed the album to \"{name}\""
 msgstr ""
 
-#: crates/picco/src/app.rs:1784
+#: crates/picco/src/app.rs:1881
 msgid "Could not delete the album file: {e}"
 msgstr ""
 
-#: crates/picco/src/app.rs:1791
+#: crates/picco/src/app.rs:1888
 msgid "Deleted the album \"{name}\""
 msgstr ""
 
-#: crates/picco/src/app.rs:1812
+#: crates/picco/src/app.rs:1909
 msgid "Took {photos} out of \"{name}\"; the files stay"
 msgstr ""
 
-#: crates/picco/src/app.rs:1832
+#: crates/picco/src/app.rs:1929
 msgid "Added {photos} to \"{name}\""
 msgstr ""
 
-#: crates/picco/src/app.rs:1857
+#: crates/picco/src/app.rs:1954
 msgid "Those are already in Picco."
 msgstr ""
 
-#: crates/picco/src/app.rs:1858
+#: crates/picco/src/app.rs:1955
 msgid "Added {folders} to Picco"
 msgstr ""
 
-#: crates/picco/src/app.rs:1876
+#: crates/picco/src/app.rs:1973
 msgid "{photos}: drop on a folder, an album or the tray, or between photos to arrange them"
 msgstr ""
 
-#: crates/picco/src/app.rs:1880
+#: crates/picco/src/app.rs:1977
 msgid "{photos}: drop on a folder, an album or the tray"
 msgstr ""
 
-#: crates/picco/src/app.rs:1881
+#: crates/picco/src/app.rs:1978
 msgid "{photos}: drop on a folder or an album, or between photos to arrange them"
 msgstr ""
 
-#: crates/picco/src/app.rs:1885
+#: crates/picco/src/app.rs:1982
 msgid "{photos}: drop on a folder or an album"
 msgstr ""
 
-#: crates/picco/src/app.rs:1897
+#: crates/picco/src/app.rs:1994
 msgid "Drop folders here to add them to Picco"
 msgstr ""
 
-#: crates/picco/src/app.rs:1927
+#: crates/picco/src/app.rs:2024
 msgid "Moved {files} to \"{name}\""
 msgstr ""
 
-#: crates/picco/src/app.rs:1929
+#: crates/picco/src/app.rs:2026
 msgid "Moved {files}, {stayed} stayed: {first}"
 msgstr ""
 
-#: crates/picco/src/app.rs:1998
+#: crates/picco/src/app.rs:2095
 msgid "Saved {path}"
 msgstr ""
 
-#: crates/picco/src/app.rs:2076
+#: crates/picco/src/app.rs:2173
 msgid "Menu"
 msgstr ""
 
-#: crates/picco/src/app.rs:2101 crates/picco/src/app.rs:4854
+#: crates/picco/src/app.rs:2198 crates/picco/src/app.rs:4958
 msgid "Thumbnail size"
 msgstr ""
 
-#: crates/picco/src/app.rs:2120 crates/picco/src/app.rs:3461 crates/picco/src/app.rs:3758
+#: crates/picco/src/app.rs:2217 crates/picco/src/app.rs:3560 crates/picco/src/app.rs:3857
 msgid "Search results"
 msgstr ""
 
-#: crates/picco/src/app.rs:2123 crates/picco/src/app.rs:2780 crates/picco/src/app.rs:3464 crates/picco/src/app.rs:3761
+#: crates/picco/src/app.rs:2220 crates/picco/src/app.rs:2877 crates/picco/src/app.rs:3563 crates/picco/src/app.rs:3860
 msgid "All Photos"
 msgstr ""
 
-#: crates/picco/src/app.rs:2124 crates/picco/src/app.rs:2785 crates/picco/src/app.rs:3468 crates/picco/src/app.rs:3762
+#: crates/picco/src/app.rs:2221 crates/picco/src/app.rs:2882 crates/picco/src/app.rs:3567 crates/picco/src/app.rs:3861
 msgid "Starred Photos"
 msgstr ""
 
-#: crates/picco/src/app.rs:2126 crates/picco/src/app.rs:2850
+#: crates/picco/src/app.rs:2223 crates/picco/src/app.rs:2947
 msgid "Albums"
 msgstr ""
 
-#: crates/picco/src/app.rs:2127 crates/picco/src/app.rs:2799 crates/picco/src/app.rs:3481
+#: crates/picco/src/app.rs:2224 crates/picco/src/app.rs:2896 crates/picco/src/app.rs:3580
 msgid "Timeline"
 msgstr ""
 
-#: crates/picco/src/app.rs:2128 crates/picco/src/app.rs:2831
+#: crates/picco/src/app.rs:2225 crates/picco/src/app.rs:2928
 msgid "Places"
 msgstr ""
 
-#: crates/picco/src/app.rs:2129 crates/picco/src/app.rs:3490 crates/picco/src/app.rs:3770
+#: crates/picco/src/app.rs:2226 crates/picco/src/app.rs:3589 crates/picco/src/app.rs:3869
 msgid "Duplicate Files"
 msgstr ""
 
-#: crates/picco/src/app.rs:2130 crates/picco/src/app.rs:2879
+#: crates/picco/src/app.rs:2227 crates/picco/src/app.rs:2976
 msgid "Folders"
 msgstr ""
 
-#: crates/picco/src/app.rs:2148
+#: crates/picco/src/app.rs:2245
 msgid "Video"
 msgstr ""
 
-#: crates/picco/src/app.rs:2151 crates/picco/src/viewer.rs:613
+#: crates/picco/src/app.rs:2248 crates/picco/src/viewer.rs:613
 msgid "Starred"
 msgstr ""
 
-#: crates/picco/src/app.rs:2155
+#: crates/picco/src/app.rs:2252
 msgid "All"
 msgstr ""
 
-#: crates/picco/src/app.rs:2182
+#: crates/picco/src/app.rs:2279
 msgid "File name, folder, caption, tag"
 msgstr ""
 
-#: crates/picco/src/app.rs:2186 crates/picco/src/app.rs:4855
+#: crates/picco/src/app.rs:2283 crates/picco/src/app.rs:4959
 msgid "Search"
 msgstr ""
 
-#: crates/picco/src/app.rs:2211
+#: crates/picco/src/app.rs:2308
 msgid "File"
 msgstr ""
 
-#: crates/picco/src/app.rs:2212 crates/picco/src/app.rs:3002
+#: crates/picco/src/app.rs:2309 crates/picco/src/app.rs:3099
 msgid "Add Folder to Picco…"
 msgstr ""
 
-#: crates/picco/src/app.rs:2215 crates/picco/src/app.rs:2655
+#: crates/picco/src/app.rs:2312 crates/picco/src/app.rs:2752
 msgid "Rescan Folders"
 msgstr ""
 
-#: crates/picco/src/app.rs:2222
+#: crates/picco/src/app.rs:2319
 msgid "Exit"
 msgstr ""
 
-#: crates/picco/src/app.rs:2226 crates/picco/src/viewer.rs:635 crates/picco/src/viewer.rs:642 crates/picco/src/viewer.rs:1010
+#: crates/picco/src/app.rs:2323 crates/picco/src/viewer.rs:635 crates/picco/src/viewer.rs:642 crates/picco/src/viewer.rs:1010
 msgid "Edit"
 msgstr ""
 
-#: crates/picco/src/app.rs:2227
+#: crates/picco/src/app.rs:2324
 msgid "Select All"
 msgstr ""
 
-#: crates/picco/src/app.rs:2230
+#: crates/picco/src/app.rs:2327
 msgid "Invert Selection"
 msgstr ""
 
-#: crates/picco/src/app.rs:2233 crates/picco/src/app.rs:3434
+#: crates/picco/src/app.rs:2330 crates/picco/src/app.rs:3533
 msgid "Clear Selection"
 msgstr ""
 
-#: crates/picco/src/app.rs:2237
+#: crates/picco/src/app.rs:2334
 msgid "Copy"
 msgstr ""
 
-#: crates/picco/src/app.rs:2238
+#: crates/picco/src/app.rs:2335
 msgid "Ctrl+C: copy the files, to paste into a chat or a folder"
 msgstr ""
 
-#: crates/picco/src/app.rs:2241
+#: crates/picco/src/app.rs:2338
 msgid "Copy All Effects"
 msgstr ""
 
-#: crates/picco/src/app.rs:2244
+#: crates/picco/src/app.rs:2341
 msgid "Paste All Effects"
 msgstr ""
 
-#: crates/picco/src/app.rs:2252
+#: crates/picco/src/app.rs:2349
 msgid "Thumbnail Captions"
 msgstr ""
 
-#: crates/picco/src/app.rs:2257
+#: crates/picco/src/app.rs:2354
 msgid "Sort"
 msgstr ""
 
-#: crates/picco/src/app.rs:2258
+#: crates/picco/src/app.rs:2355
 msgid "By Name"
 msgstr ""
 
-#: crates/picco/src/app.rs:2259
+#: crates/picco/src/app.rs:2356
 msgid "By Date Taken"
 msgstr ""
 
-#: crates/picco/src/app.rs:2260
+#: crates/picco/src/app.rs:2357
 msgid "By Size"
 msgstr ""
 
-#: crates/picco/src/app.rs:2263
+#: crates/picco/src/app.rs:2360
 msgid "Custom Order"
 msgstr ""
 
-#: crates/picco/src/app.rs:2264
+#: crates/picco/src/app.rs:2361
 msgid "The album's own order: drag photos to arrange them"
 msgstr ""
 
-#: crates/picco/src/app.rs:2265
+#: crates/picco/src/app.rs:2362
 msgid "Albums only"
 msgstr ""
 
-#: crates/picco/src/app.rs:2268
+#: crates/picco/src/app.rs:2365
 msgid "Reverse Order"
 msgstr ""
 
-#: crates/picco/src/app.rs:2270
+#: crates/picco/src/app.rs:2367
 msgid "Properties and Tags"
 msgstr ""
 
-#: crates/picco/src/app.rs:2271
+#: crates/picco/src/app.rs:2368
 msgid "Filmstrip"
 msgstr ""
 
-#: crates/picco/src/app.rs:2272
+#: crates/picco/src/app.rs:2369
 msgid "Neighbouring photos above the open one"
 msgstr ""
 
-#: crates/picco/src/app.rs:2273
+#: crates/picco/src/app.rs:2370
 msgid "Hidden Pictures"
 msgstr ""
 
-#: crates/picco/src/app.rs:2276
+#: crates/picco/src/app.rs:2373
 msgid "Hold photos from any folders to show, export or glue them together"
 msgstr ""
 
-#: crates/picco/src/app.rs:2284
+#: crates/picco/src/app.rs:2381
 msgid "Picture"
 msgstr ""
 
-#: crates/picco/src/app.rs:2288 crates/picco/src/app.rs:3885
+#: crates/picco/src/app.rs:2385 crates/picco/src/app.rs:3984
 msgid "Create"
 msgstr ""
 
-#: crates/picco/src/app.rs:2291
+#: crates/picco/src/app.rs:2388
 msgid "Movie…"
 msgstr ""
 
-#: crates/picco/src/app.rs:2292
+#: crates/picco/src/app.rs:2389
 msgid "From the selected photos"
 msgstr ""
 
-#: crates/picco/src/app.rs:2297
+#: crates/picco/src/app.rs:2394
 msgid "Picture Collage…"
 msgstr ""
 
-#: crates/picco/src/app.rs:2297
+#: crates/picco/src/app.rs:2394
 msgid "From the selected photos, or all shown"
 msgstr ""
 
-#: crates/picco/src/app.rs:2302
+#: crates/picco/src/app.rs:2399
 msgid "Tools"
 msgstr ""
 
-#: crates/picco/src/app.rs:2303
+#: crates/picco/src/app.rs:2400
 msgid "Show Duplicate Files"
 msgstr ""
 
-#: crates/picco/src/app.rs:2306
+#: crates/picco/src/app.rs:2403
 msgid "Options…"
 msgstr ""
 
-#: crates/picco/src/app.rs:2310
+#: crates/picco/src/app.rs:2407
 msgid "Help"
 msgstr ""
 
-#: crates/picco/src/app.rs:2311 crates/picco/src/app.rs:4197
+#: crates/picco/src/app.rs:2408 crates/picco/src/app.rs:4296
 msgid "Keyboard Shortcuts"
 msgstr ""
 
-#: crates/picco/src/app.rs:2314 crates/picco/src/app.rs:4219
+#: crates/picco/src/app.rs:2411 crates/picco/src/app.rs:4318
 msgid "Command Line"
 msgstr ""
 
-#: crates/picco/src/app.rs:2317
+#: crates/picco/src/app.rs:2414
 msgid "Check for Updates"
 msgstr ""
 
-#: crates/picco/src/app.rs:2320 crates/picco/src/app.rs:4249
+#: crates/picco/src/app.rs:2417 crates/picco/src/app.rs:4348
 msgid "About Picco"
 msgstr ""
 
-#: crates/picco/src/app.rs:2327
+#: crates/picco/src/app.rs:2424
 msgid "Export Picture to Folder…"
 msgstr ""
 
-#: crates/picco/src/app.rs:2330 crates/picco/src/viewer.rs:2232
+#: crates/picco/src/app.rs:2427 crates/picco/src/viewer.rs:2243
 msgid "Save"
 msgstr ""
 
-#: crates/picco/src/app.rs:2330 crates/picco/src/viewer.rs:2238
+#: crates/picco/src/app.rs:2427 crates/picco/src/viewer.rs:2249
 msgid "Write the edits into the file; the original is kept"
 msgstr ""
 
-#: crates/picco/src/app.rs:2333 crates/picco/src/viewer.rs:2243
+#: crates/picco/src/app.rs:2430 crates/picco/src/viewer.rs:2254
 msgid "Save a Copy"
 msgstr ""
 
-#: crates/picco/src/app.rs:2336
+#: crates/picco/src/app.rs:2433
 msgid "Revert"
 msgstr ""
 
-#: crates/picco/src/app.rs:2336
+#: crates/picco/src/app.rs:2433
 msgid "Bring back the original saved by Save"
 msgstr ""
 
-#: crates/picco/src/app.rs:2340 crates/picco/src/app.rs:2619
+#: crates/picco/src/app.rs:2437 crates/picco/src/app.rs:2716
 msgid "Rename…"
 msgstr ""
 
-#: crates/picco/src/app.rs:2343 crates/picco/src/app.rs:2613 crates/picco/src/app.rs:2646 crates/picco/src/viewer.rs:757
+#: crates/picco/src/app.rs:2440 crates/picco/src/app.rs:2710 crates/picco/src/app.rs:2743 crates/picco/src/viewer.rs:757
 msgid "Locate on Disk"
 msgstr ""
 
-#: crates/picco/src/app.rs:2346 crates/picco/src/app.rs:2616 crates/picco/src/viewer.rs:754
+#: crates/picco/src/app.rs:2443 crates/picco/src/app.rs:2713 crates/picco/src/viewer.rs:754
 msgid "Open in Editor"
 msgstr ""
 
-#: crates/picco/src/app.rs:2351 crates/picco/src/app.rs:2630 crates/picco/src/app.rs:3423 crates/picco/src/app.rs:3735
+#: crates/picco/src/app.rs:2448 crates/picco/src/app.rs:2727 crates/picco/src/app.rs:3522 crates/picco/src/app.rs:3834
 msgid "Remove from Album"
 msgstr ""
 
-#: crates/picco/src/app.rs:2353 crates/picco/src/app.rs:2632 crates/picco/src/app.rs:3425 crates/picco/src/app.rs:3737
+#: crates/picco/src/app.rs:2450 crates/picco/src/app.rs:2729 crates/picco/src/app.rs:3524 crates/picco/src/app.rs:3836
 msgid "Move to Trash…"
 msgstr ""
 
-#: crates/picco/src/app.rs:2426
+#: crates/picco/src/app.rs:2523
 msgid "Exported {pictures} to {folder}"
 msgstr ""
 
-#: crates/picco/src/app.rs:2432
+#: crates/picco/src/app.rs:2529
 msgid "Exported {done} of {total}; {failed} failed"
 msgstr ""
 
-#: crates/picco/src/app.rs:2470
+#: crates/picco/src/app.rs:2567
 msgid "Could not save {path}: {e}"
 msgstr ""
 
-#: crates/picco/src/app.rs:2485
+#: crates/picco/src/app.rs:2582
 msgid "Could not save a copy of {file}: {e}"
 msgstr ""
 
-#: crates/picco/src/app.rs:2494
+#: crates/picco/src/app.rs:2591
 msgid "Could not revert {path}: {e}"
 msgstr ""
 
-#: crates/picco/src/app.rs:2498
+#: crates/picco/src/app.rs:2595
 msgid "Reverted. The edits are back in the edit stack, where Undo can reach them."
 msgstr ""
 
-#: crates/picco/src/app.rs:2514 crates/picco/src/app.rs:2649
+#: crates/picco/src/app.rs:2611 crates/picco/src/app.rs:2746
 msgid "Could not open the file manager: {e}"
 msgstr ""
 
-#: crates/picco/src/app.rs:2522
+#: crates/picco/src/app.rs:2619
 msgid "Could not open {file}: {e}"
 msgstr ""
 
-#: crates/picco/src/app.rs:2570
+#: crates/picco/src/app.rs:2667
 msgid "Could not move to the trash: {e}"
 msgstr ""
 
-#: crates/picco/src/app.rs:2579
+#: crates/picco/src/app.rs:2676
 msgid "Moved {files} to the trash. It's not gone gone."
 msgstr ""
 
-#: crates/picco/src/app.rs:2586
+#: crates/picco/src/app.rs:2683
 msgid "View and Edit"
 msgstr ""
 
-#: crates/picco/src/app.rs:2591 crates/picco/src/app.rs:3376 crates/picco/src/viewer.rs:615
+#: crates/picco/src/app.rs:2688 crates/picco/src/app.rs:3475 crates/picco/src/viewer.rs:615
 msgid "Star"
 msgstr ""
 
-#: crates/picco/src/app.rs:2591 crates/picco/src/app.rs:3376
+#: crates/picco/src/app.rs:2688 crates/picco/src/app.rs:3475
 msgid "Unstar"
 msgstr ""
 
-#: crates/picco/src/app.rs:2594 crates/picco/src/app.rs:2689 crates/picco/src/app.rs:3408
+#: crates/picco/src/app.rs:2691 crates/picco/src/app.rs:2786 crates/picco/src/app.rs:3507
 msgid "Rotate Clockwise"
 msgstr ""
 
-#: crates/picco/src/app.rs:2597 crates/picco/src/app.rs:2692 crates/picco/src/app.rs:3411
+#: crates/picco/src/app.rs:2694 crates/picco/src/app.rs:2789 crates/picco/src/app.rs:3510
 msgid "Rotate Counterclockwise"
 msgstr ""
 
-#: crates/picco/src/app.rs:2601 crates/picco/src/app.rs:2710
+#: crates/picco/src/app.rs:2698 crates/picco/src/app.rs:2807
 msgid "Hold in Tray"
 msgstr ""
 
-#: crates/picco/src/app.rs:2605 crates/picco/src/app.rs:2722
+#: crates/picco/src/app.rs:2702 crates/picco/src/app.rs:2819
 msgid "Hide"
 msgstr ""
 
-#: crates/picco/src/app.rs:2605 crates/picco/src/app.rs:2722
+#: crates/picco/src/app.rs:2702 crates/picco/src/app.rs:2819
 msgid "Unhide"
 msgstr ""
 
-#: crates/picco/src/app.rs:2609 crates/picco/src/viewer.rs:751
+#: crates/picco/src/app.rs:2706 crates/picco/src/viewer.rs:751
 msgid "Export to Folder…"
 msgstr ""
 
-#: crates/picco/src/app.rs:2622 crates/picco/src/app.rs:2651
+#: crates/picco/src/app.rs:2719 crates/picco/src/app.rs:2748
 msgid "Copy Full Path"
 msgstr ""
 
-#: crates/picco/src/app.rs:2642
+#: crates/picco/src/app.rs:2739
 msgid "View Slideshow"
 msgstr ""
 
-#: crates/picco/src/app.rs:2659
+#: crates/picco/src/app.rs:2756
 msgid "Remove from Picco"
 msgstr ""
 
-#: crates/picco/src/app.rs:2660
+#: crates/picco/src/app.rs:2757
 msgid "Leave this folder out; no files are touched"
 msgstr ""
 
-#: crates/picco/src/app.rs:2667
+#: crates/picco/src/app.rs:2764
 msgid "Left out {name}. File > Add Folder to Picco brings it back."
 msgstr ""
 
-#: crates/picco/src/app.rs:2672 crates/picco/src/app.rs:3383 crates/picco/src/app.rs:3397
+#: crates/picco/src/app.rs:2769 crates/picco/src/app.rs:3482 crates/picco/src/app.rs:3496
 msgid "Add to Album"
 msgstr ""
 
-#: crates/picco/src/app.rs:2678 crates/picco/src/app.rs:3392
+#: crates/picco/src/app.rs:2775 crates/picco/src/app.rs:3491
 msgid "New Album…"
 msgstr ""
 
-#: crates/picco/src/app.rs:2685
+#: crates/picco/src/app.rs:2782
 msgid "Star / Unstar"
 msgstr ""
 
-#: crates/picco/src/app.rs:2697 crates/picco/src/viewer.rs:1097 crates/picco/src/viewer.rs:2212
+#: crates/picco/src/app.rs:2794 crates/picco/src/viewer.rs:1097 crates/picco/src/viewer.rs:2223
 msgid "I'm Feeling Lucky"
 msgstr ""
 
-#: crates/picco/src/app.rs:2698 crates/picco/src/viewer.rs:1098 crates/picco/src/viewer.rs:2213
+#: crates/picco/src/app.rs:2795 crates/picco/src/viewer.rs:1098 crates/picco/src/viewer.rs:2224
 msgid "Auto Contrast"
 msgstr ""
 
-#: crates/picco/src/app.rs:2699 crates/picco/src/viewer.rs:1099 crates/picco/src/viewer.rs:2214
+#: crates/picco/src/app.rs:2796 crates/picco/src/viewer.rs:1099 crates/picco/src/viewer.rs:2225
 msgid "Auto Color"
 msgstr ""
 
-#: crates/picco/src/app.rs:2700
+#: crates/picco/src/app.rs:2797
 msgid "Black-and-White"
 msgstr ""
 
-#: crates/picco/src/app.rs:2701 crates/picco-core/src/effects.rs:101
+#: crates/picco/src/app.rs:2798 crates/picco-core/src/effects.rs:101
 msgid "Warmify"
 msgstr ""
 
-#: crates/picco/src/app.rs:2702 crates/picco-core/src/effects.rs:102
+#: crates/picco/src/app.rs:2799 crates/picco-core/src/effects.rs:102
 msgid "Film Grain"
 msgstr ""
 
-#: crates/picco/src/app.rs:2703 crates/picco/src/viewer.rs:2216 crates/picco-core/src/effects.rs:98
+#: crates/picco/src/app.rs:2800 crates/picco/src/viewer.rs:2227 crates/picco-core/src/effects.rs:98
 msgid "Sharpen"
 msgstr ""
 
-#: crates/picco/src/app.rs:2715
+#: crates/picco/src/app.rs:2812
 msgid "Undo All Edits"
 msgstr ""
 
-#: crates/picco/src/app.rs:2748
+#: crates/picco/src/app.rs:2845
 msgid "Add Folder…"
 msgstr ""
 
-#: crates/picco/src/app.rs:2765
+#: crates/picco/src/app.rs:2862
 msgid "Choose the folders Picco shows"
 msgstr ""
 
-#: crates/picco/src/app.rs:2850
+#: crates/picco/src/app.rs:2947
 msgid "New Album… (Ctrl+N)"
 msgstr ""
 
-#: crates/picco/src/app.rs:2865
+#: crates/picco/src/app.rs:2962
 msgid "Rename Album…"
 msgstr ""
 
-#: crates/picco/src/app.rs:2868
+#: crates/picco/src/app.rs:2965
 msgid "Delete Album…"
 msgstr ""
 
-#: crates/picco/src/app.rs:2879
+#: crates/picco/src/app.rs:2976
 msgid "Tree or list, and order"
 msgstr ""
 
-#: crates/picco/src/app.rs:3006
+#: crates/picco/src/app.rs:3103
 msgid "Flat List"
 msgstr ""
 
-#: crates/picco/src/app.rs:3007
+#: crates/picco/src/app.rs:3104
 msgid "Tree"
 msgstr ""
 
-#: crates/picco/src/app.rs:3007
+#: crates/picco/src/app.rs:3104
 msgid "Folders where they are on disk"
 msgstr ""
 
-#: crates/picco/src/app.rs:3010
+#: crates/picco/src/app.rs:3107
 msgid "Sort by Name"
 msgstr ""
 
-#: crates/picco/src/app.rs:3011
+#: crates/picco/src/app.rs:3108
 msgid "Sort by Date"
 msgstr ""
 
-#: crates/picco/src/app.rs:3012
+#: crates/picco/src/app.rs:3109
 msgid "Newest first, by year"
 msgstr ""
 
-#: crates/picco/src/app.rs:3013
+#: crates/picco/src/app.rs:3110
 msgid "Sort by Recent Changes"
 msgstr ""
 
-#: crates/picco/src/app.rs:3014
+#: crates/picco/src/app.rs:3111
 msgid "Sort by Size"
 msgstr ""
 
-#: crates/picco/src/app.rs:3166
+#: crates/picco/src/app.rs:3263
 msgid "Counting pixels…"
 msgstr ""
 
-#: crates/picco/src/app.rs:3168
+#: crates/picco/src/app.rs:3265
 msgid "No photos yet. Add a folder from the File menu — Picco promises not to upload anything."
 msgstr ""
 
-#: crates/picco/src/app.rs:3198
+#: crates/picco/src/app.rs:3295
 msgid "Looking at the colors of the photos…"
 msgstr ""
 
-#: crates/picco/src/app.rs:3200
+#: crates/picco/src/app.rs:3297
 msgid "Nothing to show here."
 msgstr ""
 
-#: crates/picco/src/app.rs:3202
+#: crates/picco/src/app.rs:3299
 msgid "No matches. Maybe it was a dream?"
 msgstr ""
 
-#: crates/picco/src/app.rs:3349
+#: crates/picco/src/app.rs:3448
 msgid "Selected photos"
 msgstr ""
 
-#: crates/picco/src/app.rs:3431 crates/picco/src/viewer.rs:765
+#: crates/picco/src/app.rs:3530 crates/picco/src/viewer.rs:765
 msgid "More"
 msgstr ""
 
-#: crates/picco/src/app.rs:3472
+#: crates/picco/src/app.rs:3571
 msgid "Held photos from any folder"
 msgstr ""
 
-#: crates/picco/src/app.rs:3476
+#: crates/picco/src/app.rs:3575
 msgid "Album"
 msgstr ""
 
-#: crates/picco/src/app.rs:3487
+#: crates/picco/src/app.rs:3586
 msgid "Place"
 msgstr ""
 
-#: crates/picco/src/app.rs:3492 crates/picco/src/app.rs:3833
+#: crates/picco/src/app.rs:3591 crates/picco/src/app.rs:3932
 msgid "Comparing files…"
 msgstr ""
 
-#: crates/picco/src/app.rs:3494
+#: crates/picco/src/app.rs:3593
 msgid "Identical files, side by side"
 msgstr ""
 
-#: crates/picco/src/app.rs:3506
+#: crates/picco/src/app.rs:3605
 msgid "Add to Picco"
 msgstr ""
 
-#: crates/picco/src/app.rs:3507
+#: crates/picco/src/app.rs:3606
 msgid "This folder is shown until Picco closes; add it to keep it"
 msgstr ""
 
-#: crates/picco/src/app.rs:3519
+#: crates/picco/src/app.rs:3618
 msgid "{n} selected"
 msgstr ""
 
-#: crates/picco/src/app.rs:3818
+#: crates/picco/src/app.rs:3917
 msgid "Exporting"
 msgstr ""
 
-#: crates/picco/src/app.rs:3819
+#: crates/picco/src/app.rs:3918
 msgid "Exporting {done} of {total}…"
 msgstr ""
 
-#: crates/picco/src/app.rs:3826
+#: crates/picco/src/app.rs:3925
 msgid "Preparing photo {done} of {total}…"
 msgstr ""
 
-#: crates/picco/src/app.rs:3827 crates/picco/src/app.rs:3829
+#: crates/picco/src/app.rs:3926 crates/picco/src/app.rs:3928
 msgid "Making the Movie"
 msgstr ""
 
-#: crates/picco/src/app.rs:3829
+#: crates/picco/src/app.rs:3928
 msgid "Encoding the movie…"
 msgstr ""
 
-#: crates/picco/src/app.rs:3833
+#: crates/picco/src/app.rs:3932
 msgid "Finding Duplicates"
 msgstr ""
 
-#: crates/picco/src/app.rs:3840
+#: crates/picco/src/app.rs:3939
 msgid "Export to Folder"
 msgstr ""
 
-#: crates/picco/src/app.rs:3859 crates/picco/src/app.rs:3862 crates/picco/src/app.rs:3902 crates/picco/src/app.rs:4850
+#: crates/picco/src/app.rs:3958 crates/picco/src/app.rs:3961 crates/picco/src/app.rs:4001 crates/picco/src/app.rs:4954
 msgid "Rename"
 msgstr ""
 
-#: crates/picco/src/app.rs:3867
+#: crates/picco/src/app.rs:3966
 msgid "Renamed to {name}"
 msgstr ""
 
-#: crates/picco/src/app.rs:3870
+#: crates/picco/src/app.rs:3969
 msgid "Could not rename: {e}"
 msgstr ""
 
-#: crates/picco/src/app.rs:3881
+#: crates/picco/src/app.rs:3980
 msgid "New Album"
 msgstr ""
 
-#: crates/picco/src/app.rs:3882 crates/picco/src/app.rs:3899
+#: crates/picco/src/app.rs:3981 crates/picco/src/app.rs:3998
 msgid "Album name"
 msgstr ""
 
-#: crates/picco/src/app.rs:3898
+#: crates/picco/src/app.rs:3997
 msgid "Rename Album"
 msgstr ""
 
-#: crates/picco/src/app.rs:3916 crates/picco/src/app.rs:3920
+#: crates/picco/src/app.rs:4015 crates/picco/src/app.rs:4019
 msgid "Delete Album"
 msgstr ""
 
-#: crates/picco/src/app.rs:3917
+#: crates/picco/src/app.rs:4016
 msgid "Delete the album \"{name}\"?"
 msgstr ""
 
-#: crates/picco/src/app.rs:3918
+#: crates/picco/src/app.rs:4017
 msgid "The photos stay where they are."
 msgstr ""
 
-#: crates/picco/src/app.rs:3921 crates/picco/src/app.rs:3941
+#: crates/picco/src/app.rs:4020 crates/picco/src/app.rs:4040
 msgid "Keep"
 msgstr ""
 
-#: crates/picco/src/app.rs:3935 crates/picco/src/app.rs:3940
+#: crates/picco/src/app.rs:4034 crates/picco/src/app.rs:4039
 msgid "Move to Trash"
 msgstr ""
 
-#: crates/picco/src/app.rs:3936
+#: crates/picco/src/app.rs:4035
 msgid "Move {files} to the trash?"
 msgstr ""
 
-#: crates/picco/src/app.rs:3937
+#: crates/picco/src/app.rs:4036
 msgid "Don't ask again"
 msgstr ""
 
-#: crates/picco/src/app.rs:3938
+#: crates/picco/src/app.rs:4037
 msgid "Tools > Options brings the question back"
 msgstr ""
 
-#: crates/picco/src/app.rs:3960
+#: crates/picco/src/app.rs:4059
 msgid "Move Photos"
 msgstr ""
 
-#: crates/picco/src/app.rs:3961
+#: crates/picco/src/app.rs:4060
 msgid "Move {files} to \"{name}\"?"
 msgstr ""
 
-#: crates/picco/src/app.rs:3962
+#: crates/picco/src/app.rs:4061
 msgid "Captions, stars and edits go along."
 msgstr ""
 
-#: crates/picco/src/app.rs:3964
+#: crates/picco/src/app.rs:4063
 msgid "Move"
 msgstr ""
 
-#: crates/picco/src/app.rs:3965 crates/picco/src/folder_manager.rs:128 crates/picco/src/tools.rs:347 crates/picco/src/tools.rs:725
+#: crates/picco/src/app.rs:4064 crates/picco/src/folder_manager.rs:128 crates/picco/src/tools.rs:347 crates/picco/src/tools.rs:725
 msgid "Cancel"
 msgstr ""
 
-#: crates/picco/src/app.rs:3983
+#: crates/picco/src/app.rs:4082
 msgid "Create Movie"
 msgstr ""
 
-#: crates/picco/src/app.rs:3984
+#: crates/picco/src/app.rs:4083
 msgid "{photos} in the order shown."
 msgstr ""
 
-#: crates/picco/src/app.rs:3989
+#: crates/picco/src/app.rs:4088
 msgid "seconds per photo"
 msgstr ""
 
-#: crates/picco/src/app.rs:3990
+#: crates/picco/src/app.rs:4089
 msgid "crossfade, seconds"
 msgstr ""
 
-#: crates/picco/src/app.rs:3991
+#: crates/picco/src/app.rs:4090
 msgid "Music (optional):"
 msgstr ""
 
-#: crates/picco/src/app.rs:3994 crates/picco/src/export_view.rs:36 crates/picco/src/folder_manager.rs:155
+#: crates/picco/src/app.rs:4093 crates/picco/src/export_view.rs:36 crates/picco/src/folder_manager.rs:155
 msgid "Browse…"
 msgstr ""
 
-#: crates/picco/src/app.rs:3998
+#: crates/picco/src/app.rs:4097
 msgid "Music for the movie"
 msgstr ""
 
-#: crates/picco/src/app.rs:4004
+#: crates/picco/src/app.rs:4103
 msgid "Save as:"
 msgstr ""
 
-#: crates/picco/src/app.rs:4007
+#: crates/picco/src/app.rs:4106
 msgid "Make the Movie"
 msgstr ""
 
-#: crates/picco/src/app.rs:4028
+#: crates/picco/src/app.rs:4127
 msgid "Full Paths for Folders"
 msgstr ""
 
-#: crates/picco/src/app.rs:4058
+#: crates/picco/src/app.rs:4157
 msgid "Options"
 msgstr ""
 
-#: crates/picco/src/app.rs:4061
+#: crates/picco/src/app.rs:4160
 msgid "Look"
 msgstr ""
 
-#: crates/picco/src/app.rs:4064
+#: crates/picco/src/app.rs:4163
 msgid "As the system"
 msgstr ""
 
-#: crates/picco/src/app.rs:4065
+#: crates/picco/src/app.rs:4164
 msgid "Dark"
 msgstr ""
 
-#: crates/picco/src/app.rs:4066
+#: crates/picco/src/app.rs:4165
 msgid "Light"
 msgstr ""
 
-#: crates/picco/src/app.rs:4072
+#: crates/picco/src/app.rs:4171
 msgid "Behind a full-screen photo"
 msgstr ""
 
-#: crates/picco/src/app.rs:4082
+#: crates/picco/src/app.rs:4181
 msgid "Accent color"
 msgstr ""
 
-#: crates/picco/src/app.rs:4087
+#: crates/picco/src/app.rs:4186
 msgid "Animations"
 msgstr ""
 
-#: crates/picco/src/app.rs:4087
+#: crates/picco/src/app.rs:4186
 msgid "A star flies onto a starred photo; the photos glide on after the wheel and spring back at the ends"
 msgstr ""
 
-#: crates/picco/src/app.rs:4091
+#: crates/picco/src/app.rs:4190
 msgid "Language"
 msgstr ""
 
-#: crates/picco/src/app.rs:4099
+#: crates/picco/src/app.rs:4198
 msgid "As the system ({language})"
 msgstr ""
 
-#: crates/picco/src/app.rs:4112
+#: crates/picco/src/app.rs:4211
 msgid "Files"
 msgstr ""
 
-#: crates/picco/src/app.rs:4113
+#: crates/picco/src/app.rs:4212
 msgid "Ask before moving photos to the trash"
 msgstr ""
 
-#: crates/picco/src/app.rs:4115
+#: crates/picco/src/app.rs:4214
 msgid "Updates"
 msgstr ""
 
-#: crates/picco/src/app.rs:4117 crates/picco/src/updates.rs:158
+#: crates/picco/src/app.rs:4216 crates/picco/src/updates.rs:158
 msgid "Check for new versions once a day"
 msgstr ""
 
-#: crates/picco/src/app.rs:4117
+#: crates/picco/src/app.rs:4216
 msgid "Picco asks GitHub for the number of the newest version and tells it nothing about you or your photos"
 msgstr ""
 
-#: crates/picco/src/app.rs:4121
+#: crates/picco/src/app.rs:4220
 msgid "Check Now"
 msgstr ""
 
-#: crates/picco/src/app.rs:4131
+#: crates/picco/src/app.rs:4230
 msgid "Settings saved and written down. All in order!"
 msgstr ""
 
-#: crates/picco/src/app.rs:4132
+#: crates/picco/src/app.rs:4231
 msgid "Noted. Picco won't forget."
 msgstr ""
 
-#: crates/picco/src/app.rs:4133
+#: crates/picco/src/app.rs:4232
 msgid "Roger that! Picco remembered."
 msgstr ""
 
-#: crates/picco/src/app.rs:4139
+#: crates/picco/src/app.rs:4238
 msgid "Thumbnails"
 msgstr ""
 
-#: crates/picco/src/app.rs:4142
+#: crates/picco/src/app.rs:4241
 msgid "Cache: {size} MB"
 msgstr ""
 
-#: crates/picco/src/app.rs:4144
+#: crates/picco/src/app.rs:4243
 msgid "Clear Thumbnail Cache"
 msgstr ""
 
-#: crates/picco/src/app.rs:4147
+#: crates/picco/src/app.rs:4246
 msgid "Thumbnail cache cleared; thumbnails will be redrawn as needed."
 msgstr ""
 
-#: crates/picco/src/app.rs:4150
+#: crates/picco/src/app.rs:4249
 msgid "Video tools"
 msgstr ""
 
-#: crates/picco/src/app.rs:4154
+#: crates/picco/src/app.rs:4253
 msgid "ffplay (sound)"
 msgstr ""
 
-#: crates/picco/src/app.rs:4158
+#: crates/picco/src/app.rs:4257
 msgid "{name}: not found"
 msgstr ""
 
-#: crates/picco/src/app.rs:4163
+#: crates/picco/src/app.rs:4262
 msgid "Format plugins"
 msgstr ""
 
-#: crates/picco/src/app.rs:4166
+#: crates/picco/src/app.rs:4265
 msgid "Set Up Programs…"
 msgstr ""
 
-#: crates/picco/src/app.rs:4180
+#: crates/picco/src/app.rs:4279
 msgid "Format Plugins"
 msgstr ""
 
-#: crates/picco/src/app.rs:4183
+#: crates/picco/src/app.rs:4282
 msgid "Done"
 msgstr ""
 
-#: crates/picco/src/app.rs:4268
+#: crates/picco/src/app.rs:4367
 msgid "Version {version}"
 msgstr ""
 
-#: crates/picco/src/app.rs:4269
+#: crates/picco/src/app.rs:4368
 msgid "A small, local photo organizer in the spirit of Picasa 3"
 msgstr ""
 
-#: crates/picco/src/app.rs:4273
+#: crates/picco/src/app.rs:4372
 msgid "Open-source licenses"
 msgstr ""
 
-#: crates/picco/src/app.rs:4797
+#: crates/picco/src/app.rs:4901
 msgid "{first} to {last}"
 msgstr ""
 
-#: crates/picco/src/app.rs:4810
+#: crates/picco/src/app.rs:4914
 msgid "{count}, {missing} not in Picco"
 msgstr ""
 
-#: crates/picco/src/app.rs:4840
+#: crates/picco/src/app.rs:4944
 msgid "Library"
 msgstr ""
 
-#: crates/picco/src/app.rs:4842
+#: crates/picco/src/app.rs:4946
 msgid "Arrows"
 msgstr ""
 
-#: crates/picco/src/app.rs:4842
+#: crates/picco/src/app.rs:4946
 msgid "Move between photos"
 msgstr ""
 
-#: crates/picco/src/app.rs:4843 crates/picco/src/app.rs:4862
+#: crates/picco/src/app.rs:4947 crates/picco/src/app.rs:4966
 msgid "First / last photo"
 msgstr ""
 
-#: crates/picco/src/app.rs:4844
+#: crates/picco/src/app.rs:4948
 msgid "A screenful up / down"
 msgstr ""
 
-#: crates/picco/src/app.rs:4845
+#: crates/picco/src/app.rs:4949
 msgid "Open the photo"
 msgstr ""
 
-#: crates/picco/src/app.rs:4846
+#: crates/picco/src/app.rs:4950
 msgid "Select all / invert / clear"
 msgstr ""
 
-#: crates/picco/src/app.rs:4847
+#: crates/picco/src/app.rs:4951
 msgid "Hold in the Photo Tray"
 msgstr ""
 
-#: crates/picco/src/app.rs:4848
+#: crates/picco/src/app.rs:4952
 msgid "Star or unstar"
 msgstr ""
 
-#: crates/picco/src/app.rs:4849
+#: crates/picco/src/app.rs:4953
 msgid "New album from the selection"
 msgstr ""
 
-#: crates/picco/src/app.rs:4851
+#: crates/picco/src/app.rs:4955
 msgid "Locate on disk"
 msgstr ""
 
-#: crates/picco/src/app.rs:4852
+#: crates/picco/src/app.rs:4956
 msgid "Open in another program"
 msgstr ""
 
-#: crates/picco/src/app.rs:4853
+#: crates/picco/src/app.rs:4957
 msgid "Export to a folder"
 msgstr ""
 
-#: crates/picco/src/app.rs:4854
+#: crates/picco/src/app.rs:4958
 msgid "Ctrl+1 / Ctrl+2, Ctrl+wheel"
 msgstr ""
 
-#: crates/picco/src/app.rs:4859
+#: crates/picco/src/app.rs:4963
 msgid "Photo"
 msgstr ""
 
-#: crates/picco/src/app.rs:4861
+#: crates/picco/src/app.rs:4965
 msgid "Left / Right, wheel"
 msgstr ""
 
-#: crates/picco/src/app.rs:4861
+#: crates/picco/src/app.rs:4965
 msgid "Previous / next photo"
 msgstr ""
 
-#: crates/picco/src/app.rs:4863
+#: crates/picco/src/app.rs:4967
 msgid "Ctrl+wheel, pinch"
 msgstr ""
 
-#: crates/picco/src/app.rs:4863
+#: crates/picco/src/app.rs:4967
 msgid "Zoom"
 msgstr ""
 
-#: crates/picco/src/app.rs:4864
+#: crates/picco/src/app.rs:4968
 msgid "Double-click, Esc"
 msgstr ""
 
-#: crates/picco/src/app.rs:4864
+#: crates/picco/src/app.rs:4968
 msgid "Back to the library"
 msgstr ""
 
-#: crates/picco/src/app.rs:4865
+#: crates/picco/src/app.rs:4969
 msgid "Full screen"
 msgstr ""
 
-#: crates/picco/src/app.rs:4866
+#: crates/picco/src/app.rs:4970
 msgid "Backdrop in full screen: black, white, the photo's average color"
 msgstr ""
 
-#: crates/picco/src/app.rs:4867
+#: crates/picco/src/app.rs:4971
 msgid "Undo / redo an edit"
 msgstr ""
 
-#: crates/picco/src/app.rs:4868
+#: crates/picco/src/app.rs:4972
 msgid "\\ (hold)"
 msgstr ""
 
-#: crates/picco/src/app.rs:4868
+#: crates/picco/src/app.rs:4972
 msgid "Show the original"
 msgstr ""
 
-#: crates/picco/src/app.rs:4872
+#: crates/picco/src/app.rs:4976
 msgid "Everywhere"
 msgstr ""
 
-#: crates/picco/src/app.rs:4874
+#: crates/picco/src/app.rs:4978
 msgid "Rotate clockwise / counterclockwise"
 msgstr ""
 
-#: crates/picco/src/app.rs:4875
+#: crates/picco/src/app.rs:4979
 msgid "I'm Feeling Lucky / black and white"
 msgstr ""
 
-#: crates/picco/src/app.rs:4876
+#: crates/picco/src/app.rs:4980
 msgid "Copy the files, to paste into a chat or a folder"
 msgstr ""
 
-#: crates/picco/src/app.rs:4877
+#: crates/picco/src/app.rs:4981
 msgid "Move to the trash"
 msgstr ""
 
-#: crates/picco/src/app.rs:4878
+#: crates/picco/src/app.rs:4982
 msgid "Properties and tags / add a tag"
 msgstr ""
 
-#: crates/picco/src/app.rs:4879
+#: crates/picco/src/app.rs:4983
 msgid "Slideshow (arrows, Space, -/+ and Esc in it)"
 msgstr ""
 
-#: crates/picco/src/app.rs:4880
+#: crates/picco/src/app.rs:4984
 msgid "This list"
 msgstr ""
 
-#: crates/picco/src/app.rs:4982
+#: crates/picco/src/app.rs:5087
 msgid "{status}  ({n} found so far)"
 msgstr ""
 
-#: crates/picco/src/app.rs:4986
+#: crates/picco/src/app.rs:5091
 msgid "Looking at the colors of the photos… {done} of {total}"
 msgstr ""
 
-#: crates/picco/src/app.rs:1352
+#: crates/picco/src/app.rs:1449
 msgid "{n} photo of this album is in folders Picco does not watch; add them with File > Add Folder to Picco: {folders}"
 msgid_plural "{n} photos of this album are in folders Picco does not watch; add them with File > Add Folder to Picco: {folders}"
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/picco/src/app.rs:4170
+#: crates/picco/src/app.rs:4269
 msgid "{n} program"
 msgid_plural "{n} programs"
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/picco/src/app.rs:4888
+#: crates/picco/src/app.rs:4992
 msgid "{n} photo"
 msgid_plural "{n} photos"
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/picco/src/app.rs:4889
+#: crates/picco/src/app.rs:4993
 msgid "{n} video"
 msgid_plural "{n} videos"
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/picco/src/app.rs:4890
+#: crates/picco/src/app.rs:4994
 msgid "{n} picture"
 msgid_plural "{n} pictures"
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/picco/src/app.rs:4891
+#: crates/picco/src/app.rs:4995
 msgid "{n} file"
 msgid_plural "{n} files"
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/picco/src/app.rs:4892 crates/picco/src/folder_manager.rs:276
+#: crates/picco/src/app.rs:4996 crates/picco/src/folder_manager.rs:276
 msgid "{n} folder"
 msgid_plural "{n} folders"
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/picco/src/app.rs:4893
+#: crates/picco/src/app.rs:4997
 msgid "{n} effect"
 msgid_plural "{n} effects"
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/picco/src/app.rs:4894
+#: crates/picco/src/app.rs:4998
 msgid "{n} group"
 msgid_plural "{n} groups"
 msgstr[0] ""
@@ -1516,55 +1516,55 @@ msgstr ""
 msgid "Pictures laid over one another"
 msgstr ""
 
-#: crates/picco/src/color_filter.rs:137
+#: crates/picco/src/color_filter.rs:141
 msgid "Any color"
 msgstr ""
 
-#: crates/picco/src/color_filter.rs:142
+#: crates/picco/src/color_filter.rs:146
 msgid "Photos of one color"
 msgstr ""
 
-#: crates/picco/src/color_filter.rs:165
+#: crates/picco/src/color_filter.rs:169
 msgid "red"
 msgstr ""
 
-#: crates/picco/src/color_filter.rs:166
+#: crates/picco/src/color_filter.rs:170
 msgid "orange"
 msgstr ""
 
-#: crates/picco/src/color_filter.rs:167
+#: crates/picco/src/color_filter.rs:171
 msgid "yellow"
 msgstr ""
 
-#: crates/picco/src/color_filter.rs:168
+#: crates/picco/src/color_filter.rs:172
 msgid "green"
 msgstr ""
 
-#: crates/picco/src/color_filter.rs:169
+#: crates/picco/src/color_filter.rs:173
 msgid "blue"
 msgstr ""
 
-#: crates/picco/src/color_filter.rs:170
+#: crates/picco/src/color_filter.rs:174
 msgid "purple"
 msgstr ""
 
-#: crates/picco/src/color_filter.rs:171
+#: crates/picco/src/color_filter.rs:175
 msgid "pink"
 msgstr ""
 
-#: crates/picco/src/color_filter.rs:172
+#: crates/picco/src/color_filter.rs:176
 msgid "white"
 msgstr ""
 
-#: crates/picco/src/color_filter.rs:173
+#: crates/picco/src/color_filter.rs:177
 msgid "gray"
 msgstr ""
 
-#: crates/picco/src/color_filter.rs:174
+#: crates/picco/src/color_filter.rs:178
 msgid "black"
 msgstr ""
 
-#: crates/picco/src/color_filter.rs:183
+#: crates/picco/src/color_filter.rs:187
 msgid "color:"
 msgstr ""
 
@@ -1822,31 +1822,31 @@ msgstr ""
 msgid "Tags"
 msgstr ""
 
-#: crates/picco/src/grid.rs:817
+#: crates/picco/src/grid.rs:836
 msgid "Not in Picco:\n{name}"
 msgstr ""
 
-#: crates/picco/src/grid.rs:818
+#: crates/picco/src/grid.rs:837
 msgid "Its folder is not in Picco:\n{folder}"
 msgstr ""
 
-#: crates/picco/src/grid.rs:821 crates/picco/src/grid.rs:821
+#: crates/picco/src/grid.rs:840 crates/picco/src/grid.rs:840
 msgid "Moved or deleted"
 msgstr ""
 
-#: crates/picco/src/grid.rs:841
+#: crates/picco/src/grid.rs:860
 msgid "Add Folder"
 msgstr ""
 
-#: crates/picco/src/grid.rs:860
+#: crates/picco/src/grid.rs:879
 msgid "Add this folder to Picco"
 msgstr ""
 
-#: crates/picco/src/grid.rs:937
+#: crates/picco/src/grid.rs:956
 msgid "Edited"
 msgstr ""
 
-#: crates/picco/src/grid.rs:940
+#: crates/picco/src/grid.rs:959
 msgid "Has a location"
 msgstr ""
 
@@ -1958,67 +1958,67 @@ msgstr ""
 msgid "Pick a photo to see its secrets."
 msgstr ""
 
-#: crates/picco/src/info.rs:101
+#: crates/picco/src/info.rs:107
 msgid "Name"
 msgstr ""
 
-#: crates/picco/src/info.rs:103
+#: crates/picco/src/info.rs:109
 msgid "Folder"
 msgstr ""
 
-#: crates/picco/src/info.rs:105
+#: crates/picco/src/info.rs:111
 msgid "File size"
 msgstr ""
 
-#: crates/picco/src/info.rs:107
+#: crates/picco/src/info.rs:113
 msgid "Dimensions"
 msgstr ""
 
-#: crates/picco/src/info.rs:110
+#: crates/picco/src/info.rs:116
 msgid "Created"
 msgstr ""
 
-#: crates/picco/src/info.rs:112
+#: crates/picco/src/info.rs:118
 msgid "Modified"
 msgstr ""
 
-#: crates/picco/src/info.rs:141
+#: crates/picco/src/info.rs:147
 msgid "The positions differ:\n{positions}"
 msgstr ""
 
-#: crates/picco/src/info.rs:194
+#: crates/picco/src/info.rs:200
 msgid "No camera details in this file."
 msgstr ""
 
-#: crates/picco/src/info.rs:200
+#: crates/picco/src/info.rs:206
 msgid "Select photos to tag them."
 msgstr ""
 
-#: crates/picco/src/info.rs:213
+#: crates/picco/src/info.rs:219
 msgid "Tag all selected…"
 msgstr ""
 
-#: crates/picco/src/info.rs:213
+#: crates/picco/src/info.rs:219
 msgid "Add a tag…"
 msgstr ""
 
-#: crates/picco/src/info.rs:222 crates/picco/src/plugins_view.rs:54
+#: crates/picco/src/info.rs:228 crates/picco/src/plugins_view.rs:54
 msgid "Add"
 msgstr ""
 
-#: crates/picco/src/info.rs:229
+#: crates/picco/src/info.rs:235
 msgid "No tags yet."
 msgstr ""
 
-#: crates/picco/src/info.rs:238
+#: crates/picco/src/info.rs:244
 msgid "Remove this tag"
 msgstr ""
 
-#: crates/picco/src/info.rs:282
+#: crates/picco/src/info.rs:288
 msgid "Show on OpenStreetMap"
 msgstr ""
 
-#: crates/picco/src/info.rs:332
+#: crates/picco/src/info.rs:338
 msgid "{n} bytes"
 msgstr ""
 
@@ -2118,7 +2118,7 @@ msgstr ""
 msgid "Drag over the photo to choose what stays"
 msgstr ""
 
-#: crates/picco/src/tools.rs:325 crates/picco/src/viewer.rs:1095 crates/picco/src/viewer.rs:2209
+#: crates/picco/src/tools.rs:325 crates/picco/src/viewer.rs:1095 crates/picco/src/viewer.rs:2220
 msgid "Crop"
 msgstr ""
 
@@ -2174,7 +2174,7 @@ msgstr ""
 msgid "Defaults"
 msgstr ""
 
-#: crates/picco/src/tools.rs:794 crates/picco/src/viewer.rs:1100 crates/picco/src/viewer.rs:2211
+#: crates/picco/src/tools.rs:794 crates/picco/src/viewer.rs:1100 crates/picco/src/viewer.rs:2222
 msgid "Red Eye"
 msgstr ""
 
@@ -2182,7 +2182,7 @@ msgstr ""
 msgid "Drag a frame around each red eye. Click a frame to take it away."
 msgstr ""
 
-#: crates/picco/src/tools.rs:825 crates/picco/src/viewer.rs:1096 crates/picco/src/viewer.rs:2210
+#: crates/picco/src/tools.rs:825 crates/picco/src/viewer.rs:1096 crates/picco/src/viewer.rs:2221
 msgid "Straighten"
 msgstr ""
 
@@ -2378,7 +2378,7 @@ msgstr ""
 msgid "Basic"
 msgstr ""
 
-#: crates/picco/src/viewer.rs:1063 crates/picco/src/viewer.rs:2215
+#: crates/picco/src/viewer.rs:1063 crates/picco/src/viewer.rs:2226
 msgid "Tuning"
 msgstr ""
 
@@ -2442,19 +2442,19 @@ msgstr ""
 msgid "Next (Right arrow; End for the last)"
 msgstr ""
 
-#: crates/picco/src/viewer.rs:2125
+#: crates/picco/src/viewer.rs:2136
 msgid "{n} of {count}"
 msgstr ""
 
-#: crates/picco/src/viewer.rs:2217 crates/picco-core/src/effects.rs:109
+#: crates/picco/src/viewer.rs:2228 crates/picco-core/src/effects.rs:109
 msgid "Saturation"
 msgstr ""
 
-#: crates/picco/src/viewer.rs:2250
+#: crates/picco/src/viewer.rs:2261
 msgid "A new file next to this one; this one stays as it is"
 msgstr ""
 
-#: crates/picco/src/viewer.rs:2257
+#: crates/picco/src/viewer.rs:2268
 msgid "Until you press Save, the file does not change: the edits live in .picasa.ini."
 msgstr ""
 

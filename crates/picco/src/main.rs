@@ -31,6 +31,7 @@ mod toast;
 mod tools;
 mod updates;
 mod viewer;
+mod watch;
 
 use std::io::Write;
 use std::path::PathBuf;

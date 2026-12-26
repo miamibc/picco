@@ -103,6 +103,10 @@ impl ColorFilter {
     }
 
     /// Nobody asks for a color any more; what is known stays.
+    pub fn forget(&mut self, path: &std::path::Path) {
+        self.known.remove(path);
+    }
+
     pub fn rest(&mut self) {
         self.job = None;
     }

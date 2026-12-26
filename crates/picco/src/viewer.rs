@@ -1783,6 +1783,17 @@ impl Viewer {
         self.ahead_jobs.clear();
     }
 
+    /// Forgets the pictures of files that changed on disk.
+    pub fn forget_files(&mut self, paths: &std::collections::HashSet<PathBuf>) {
+        self.ahead.retain(|path, _| !paths.contains(path));
+        self.ahead_jobs.retain(|path, _| !paths.contains(path));
+        let shown = self.base.as_ref().map(|(path, ..)| path);
+        let loading = self.base_loading.as_ref().map(|((path, _), _)| path);
+        if shown.into_iter().chain(loading).any(|path| paths.contains(path)) {
+            self.forget_pictures();
+        }
+    }
+
     /// Keeps the photo being left (or still being made) among those ahead,
     /// so going back to it is instant.
     fn keep_for_return(&mut self) {

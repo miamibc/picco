@@ -217,6 +217,10 @@ tests), `make testdata` (a test library in `testdata/library`, see
   selected, the menu works on it alone; otherwise on the whole selection.
   Right click on a folder on the left: slideshow, locate on disk, copy path,
   rescan, remove from Picco.
+- Picco notices by itself what other programs do in its folders: photos copied
+  in, changed or deleted, new folders, tags and stars written to `.picasa.ini`.
+  The folder that is open is looked at every 3 seconds, the rest about once a
+  minute. **Rescan Folders** reads everything anew at once.
 - **Timeline**, **Places** and the years in them open and close with a
   click, folders of the tree with the arrow at the right. The **+** next to **Albums** makes a new
   album; the button next to **Folders**: a flat list or a tree (folders where

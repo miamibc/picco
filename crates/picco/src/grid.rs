@@ -5,7 +5,7 @@ use crate::thumbs::{Thumb, ThumbCache};
 use eframe::egui;
 use picco_core::library::MediaFile;
 use picco_core::media::MediaKind;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 
 pub const MIN_THUMB: f32 = 64.0;
@@ -161,6 +161,9 @@ pub struct GridView<'a> {
     pub reorder: bool,
     /// The wheel scrolls with weight (`Kinetic`); else as egui scrolls.
     pub kinetic: bool,
+    /// Where photos are now that were elsewhere last frame, if files came or
+    /// went: what is on screen stays there.
+    pub moved: Option<&'a HashMap<FileRef, FileRef>>,
 }
 
 pub struct GridOutput {
@@ -343,6 +346,21 @@ impl Anchor {
         slot.map_or(layout.tops[section].0, |slot| layout.cell_rect(section, slot).top())
     }
 
+    /// The same photo where it is now, if photos were numbered anew.
+    fn follow(self, view: &GridView<'_>) -> Option<Self> {
+        let (Some(moved), Some(photo)) = (view.moved, self.photo) else { return Some(self) };
+        let photo = *moved.get(&photo)?;
+        // Usually still in the section it was in, or one near its start.
+        let sections = (self.section..view.sections.len()).chain(0..self.section.min(view.sections.len()));
+        let (section, i) = sections
+            .into_iter()
+            .find_map(|s| view.sections[s].items.iter().position(|(at, _)| *at == photo).map(|i| (s, i)))?;
+        let slot = self.slot.map(|_| view.sections[section].slot_of(i));
+        // A header stays above whatever photo comes first now.
+        let photo = if slot.is_some() { Some(photo) } else { Self::photo(view, section, None) };
+        Some(Anchor { section, slot, photo, ..self })
+    }
+
     /// How far it moved in the new layout; none if the grid shows other
     /// photos there now.
     fn moved(self, view: &GridView<'_>, layout: &Layout) -> Option<f32> {
@@ -405,7 +423,8 @@ pub fn show(ui: &mut egui::Ui, view: GridView<'_>, thumbs: &mut ThumbCache) -> G
     // Thumbnails arriving give tiles their real shapes, and rows above the
     // view may change: what was at the top stays there.
     let anchor_id = band_id.with("anchor");
-    let moved = ui.data(|d| d.get_temp::<Option<Anchor>>(anchor_id)).flatten().and_then(|a| a.moved(&view, &layout));
+    let moved = ui.data(|d| d.get_temp::<Option<Anchor>>(anchor_id)).flatten();
+    let moved = moved.and_then(|a| a.follow(&view)).and_then(|a| a.moved(&view, &layout));
     let moved = moved.filter(|m| offset.is_none() && m.abs() > 0.5);
     let programmatic = offset.is_some() || moved.is_some();
     // Never past the end: the scroll area would show that for a frame and

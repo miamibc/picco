@@ -37,6 +37,7 @@ pub mod render;
 pub mod thumbnail;
 pub mod update;
 pub mod video;
+pub mod watch;
 pub mod xmp;
 
 /// Re-exported so the app uses the same `image` version as the core.

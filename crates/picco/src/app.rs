@@ -172,6 +172,10 @@ pub struct PiccoApp {
     slideshow: Option<Slideshow>,
     collage: Option<CollageView>,
     scan: Option<Receiver<Vec<Folder>>>,
+    /// Looking for what other programs changed in the folders.
+    watch: crate::watch::Watch,
+    /// Where photos are after files came or went, for the grid's next frame.
+    renumbered: Option<HashMap<FileRef, FileRef>>,
     /// Media files found so far by the running scan.
     scan_found: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     /// The photo under the pointer in the grid, last frame.
@@ -352,6 +356,8 @@ impl PiccoApp {
             toasts: Default::default(),
             scan_note: String::new(),
             told_no_ffmpeg: false,
+            watch: Default::default(),
+            renumbered: None,
             persist_settings,
             theme: egui::ThemePreference::System,
             accent: crate::theme::Accent::default(),
@@ -525,6 +531,7 @@ impl PiccoApp {
     }
 
     fn rescan(&mut self, ctx: &egui::Context) {
+        self.watch.forget();
         let (tx, rx) = channel();
         let rules = self.rules.clone();
         let visiting = self.visiting.clone();
@@ -783,6 +790,96 @@ impl PiccoApp {
             self.view = View::Photo;
         }
         self.scan = None;
+        self.albums_dirty = true;
+    }
+
+    /// Looks at the folders from time to time and takes in what other
+    /// programs changed there, once nothing is in the user's hands.
+    fn watch_folders(&mut self, ctx: &egui::Context) {
+        // Before the first scan is done there is nothing to compare with.
+        if self.scan.is_some() {
+            return;
+        }
+        let open = match self.source {
+            _ if self.view == View::Photo => self.current.map(|at| at.0),
+            Some(Source::Folder(i)) => Some(i),
+            _ => self.current.map(|at| at.0),
+        };
+        let open = open.and_then(|i| self.folders.get(i)).map(|f| f.path.as_path());
+        self.watch.poll(ctx, open, &self.folders, &self.rules, &self.visiting);
+        let busy = self.rename.is_some()
+            || self.confirm_trash.is_some()
+            || self.confirm_move.is_some()
+            || self.band_base.is_some()
+            || matches!(self.view, View::Slideshow(_))
+            || egui::Popup::is_any_open(ctx)
+            || ctx.input(|i| i.pointer.any_down() || i.pointer.any_released());
+        if !busy && let Some(changes) = self.watch.take() {
+            self.take_in(changes);
+        }
+    }
+
+    /// Takes in changes on disk; what is selected, open and on screen stays.
+    fn take_in(&mut self, changes: Vec<picco_core::watch::Change>) {
+        let path_of = |app: &Self, at: FileRef| app.file(at).map(|f| f.path.clone());
+        // Photos opened in the viewer give way to the next one when they go.
+        let gone: Vec<FileRef> =
+            self.current.filter(|&at| self.file(at).is_some_and(|f| !f.path.exists())).into_iter().collect();
+        let next = if gone.is_empty() { None } else { self.photo_after(&gone) };
+        let current = next.or_else(|| self.current.and_then(|at| path_of(self, at)));
+        let was: Vec<(FileRef, PathBuf)> = self
+            .folders
+            .iter()
+            .enumerate()
+            .flat_map(|(fi, folder)| folder.files.iter().enumerate().map(move |(i, f)| ((fi, i), f.path.clone())))
+            .collect();
+        let folder_of = |source: &Option<Source>, folders: &[Folder]| match source {
+            Some(Source::Folder(i)) => folders.get(*i).map(|f| f.path.clone()),
+            _ => None,
+        };
+        let (source, jump) = (folder_of(&self.source, &self.folders), folder_of(&self.ribbon_jump, &self.folders));
+
+        let touched = picco_core::watch::take_in(&mut self.folders, changes);
+
+        let now: HashMap<&Path, FileRef> = self
+            .folders
+            .iter()
+            .enumerate()
+            .flat_map(|(fi, folder)| folder.files.iter().enumerate().map(move |(i, f)| (f.path.as_path(), (fi, i))))
+            .collect();
+        let moved: HashMap<FileRef, FileRef> =
+            was.iter().filter_map(|(at, path)| Some((*at, *now.get(path.as_path())?))).collect();
+        self.current = current.and_then(|path| now.get(path.as_path()).copied());
+        self.selection = self.selection.iter().filter_map(|at| moved.get(at).copied()).collect();
+        if self.selection.is_empty() && self.view == View::Photo {
+            self.selection.extend(self.current);
+        }
+        // The same photo is not to be scrolled to again.
+        self.revealed = self.revealed.and_then(|at| moved.get(&at).copied());
+        for list in [&mut self.duplicates, &mut self.slideshow_only] {
+            *list = list.iter().filter_map(|at| moved.get(at).copied()).collect();
+        }
+        (self.hovered, self.grid_nav) = (None, None);
+        let index = |path: PathBuf| self.folders.iter().position(|f| f.path == path);
+        if let Some(path) = source {
+            self.source = match index(path) {
+                Some(i) => Some(Source::Folder(i)),
+                None => self.current.map(|at| at.0).or((!self.folders.is_empty()).then_some(0)).map(Source::Folder),
+            };
+        }
+        if let Some(path) = jump {
+            self.ribbon_jump = index(path).map(Source::Folder);
+        }
+        self.renumbered = Some(moved);
+        for path in touched.files.iter().chain(&touched.settings) {
+            self.thumbs.invalidate(path);
+        }
+        for path in &touched.files {
+            self.info.forget(path);
+            self.colors.forget(path);
+            self.file_ids.get_mut().remove(path);
+        }
+        self.viewer.forget_files(&touched.files);
         self.albums_dirty = true;
     }
 
@@ -3237,7 +3334,9 @@ impl PiccoApp {
             let home = sources.iter().position(|p| p.is_some() && *p == self.source);
             let reveal = (self.current != self.revealed).then_some(self.current).flatten();
             self.revealed = self.current;
+            let renumbered = self.renumbered.take();
             let view = GridView {
+                moved: renumbered.as_ref(),
                 sections: &sections,
                 thumb_size: self.thumb_size,
                 selection: &self.selection,
@@ -4405,6 +4504,11 @@ enum ExportProgress {
 /// Read-only probes and shortcuts for UI tests.
 #[cfg(test)]
 impl PiccoApp {
+    /// Looks at the folders now rather than in a while.
+    pub fn look_at_folders(&mut self) {
+        self.watch.hurry();
+    }
+
     pub fn folder_count(&self) -> usize {
         self.folders.len()
     }
@@ -4949,6 +5053,7 @@ impl PiccoApp {
 impl eframe::App for PiccoApp {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll_scan();
+        self.watch_folders(ctx);
         self.look_at_colors(ctx);
         self.take_asked(ctx);
         self.poll_export();

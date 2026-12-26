@@ -1802,6 +1802,45 @@ fn takes_in_what_a_command_changed() {
 }
 
 #[test]
+fn takes_in_what_other_programs_changed() {
+    let fixture = Fixture::new("watch");
+    let mut harness = harness(&fixture.dir);
+    wait_until(&mut harness, "the folder scan", |app| app.folder_count() == 1);
+    harness.run_steps(3);
+    harness.get_by_label("b.png").click();
+    harness.run_steps(2);
+    assert_eq!(harness.state().current_name().as_deref(), Some("b.png"));
+    // Written some time ago, as files already copied are.
+    let photo = |path: PathBuf| {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        RgbImage::from_pixel(120, 80, Rgb([200, 200, 40])).save(path).unwrap();
+        fixed_dates(&fixture.dir);
+    };
+
+    // One photo comes before the selected one, one goes, a folder comes, and
+    // the selected one gets a tag.
+    photo(fixture.dir.join("aa.png"));
+    photo(fixture.dir.join("Album/x.png"));
+    std::fs::remove_file(fixture.dir.join("a.png")).unwrap();
+    std::fs::write(fixture.dir.join(".picasa.ini"), "[Picasa]\r\nname=Trip\r\n[b.png]\r\nkeywords=sea\r\n").unwrap();
+    harness.state_mut().look_at_folders();
+    wait_until(&mut harness, "the new folder", |app| app.folder_count() == 2);
+    harness.run_steps(3);
+    assert_eq!(harness.state().current_name().as_deref(), Some("b.png"), "the selection stays on its photo");
+    assert_eq!(harness.state().keywords_of("b.png"), ["sea"]);
+    assert!(harness.query_by_label("a.png").is_none());
+    harness.get_by_label("aa.png");
+    screenshot(&mut harness, "watch");
+
+    // The open photo goes: the next one takes its place.
+    harness.key_press(Key::Enter);
+    harness.run_steps(3);
+    std::fs::remove_file(fixture.dir.join("b.png")).unwrap();
+    harness.state_mut().look_at_folders();
+    wait_until(&mut harness, "the next photo", |app| app.current_name().as_deref() == Some("c.png"));
+}
+
+#[test]
 fn offers_a_new_version() {
     let fixture = Fixture::new("update");
     let mut harness = harness(&fixture.dir);

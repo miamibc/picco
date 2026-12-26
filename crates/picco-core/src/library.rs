@@ -4,6 +4,7 @@ use crate::dates;
 use crate::ini::PicasaIni;
 use crate::media::MediaKind;
 use crate::meta::PhotoMeta;
+use crate::watch::Stamp;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -102,6 +103,8 @@ pub struct Folder {
     pub ini: PicasaIni,
     /// The INI file that was read, or where a new `.picasa.ini` will be created.
     pub ini_path: PathBuf,
+    /// The INI on disk as of the last read, to notice when others change it.
+    pub ini_stamp: Option<Stamp>,
 }
 
 impl Folder {
@@ -128,9 +131,12 @@ impl Folder {
     /// Reads the INI again, after another program changed it. Returns the
     /// photos whose settings are not what they were.
     pub fn reload_ini(&mut self) -> io::Result<Vec<usize>> {
+        // Before reading: a change in between is noticed the next time.
+        self.ini_stamp = ini_stamp(&self.path);
         let (path, ini) = PicasaIni::load_for_folder(&self.path)?
             .unwrap_or_else(|| (self.path.join(crate::ini::FILE_NAME), PicasaIni::default()));
         (self.ini_path, self.ini) = (path, ini);
+        self.name = display_name(&self.path, &self.ini);
         let mut changed = Vec::new();
         for (i, file) in self.files.iter_mut().enumerate() {
             let meta = self.ini.section(&file.name()).map(PhotoMeta::from_section).unwrap_or_default();
@@ -202,7 +208,8 @@ fn read_folder(dir: PathBuf, found: &std::sync::atomic::AtomicUsize) -> (Option<
     if files.is_empty() {
         return (None, subfolders);
     }
-    files.sort_by(|a, b| natural_cmp(&a.name(), &b.name()));
+    sort_files(&mut files);
+    let ini_stamp = ini_stamp(&dir);
     let (ini_path, ini) = PicasaIni::load_for_folder(&dir)
         .ok()
         .flatten()
@@ -212,12 +219,27 @@ fn read_folder(dir: PathBuf, found: &std::sync::atomic::AtomicUsize) -> (Option<
             file.meta = PhotoMeta::from_section(section);
         }
     }
-    let name = ini
-        .get("Picasa", "name")
-        .filter(|n| !n.is_empty())
-        .map(str::to_owned)
-        .unwrap_or_else(|| Folder::file_name(&dir));
-    (Some(Folder { path: dir, name, files, ini, ini_path }), subfolders)
+    let name = display_name(&dir, &ini);
+    (Some(Folder { path: dir, name, files, ini, ini_path, ini_stamp }), subfolders)
+}
+
+/// The name in the INI, or the directory's.
+fn display_name(dir: &Path, ini: &PicasaIni) -> String {
+    let name = ini.get("Picasa", "name").filter(|n| !n.is_empty());
+    name.map_or_else(|| Folder::file_name(dir), str::to_owned)
+}
+
+pub(crate) fn stamp(path: &Path) -> Option<Stamp> {
+    std::fs::metadata(path).ok().map(|stat| (stat.len(), stat.modified().ok()))
+}
+
+/// The stamp of the folder's INI under either of its usual names.
+pub(crate) fn ini_stamp(dir: &Path) -> Option<Stamp> {
+    [crate::ini::FILE_NAME, crate::ini::LEGACY_FILE_NAME].iter().find_map(|name| stamp(&dir.join(name)))
+}
+
+pub(crate) fn sort_files(files: &mut [MediaFile]) {
+    files.sort_by(|a, b| natural_cmp(&a.name(), &b.name()));
 }
 
 /// Orders folders by path, comparing names naturally at each level.
@@ -277,7 +299,7 @@ fn compare_chunks(a: &str, b: &str) -> std::cmp::Ordering {
     }
 }
 
-fn is_skipped_dir(path: &Path) -> bool {
+pub(crate) fn is_skipped_dir(path: &Path) -> bool {
     let name = Folder::file_name(path);
     (name.starts_with('.') && name != ".picasaoriginals") || SKIPPED_DIRS.contains(&name.to_lowercase().as_str())
 }
