@@ -14,6 +14,7 @@ arboard = { version = "3.7", default-features = false, features = ["wayland-data
 rfd = { version = "0.17.2", default-features = false, features = ["xdg-portal"] }
 # The system language, for translations; already built for eframe.
 sys-locale = "0.3.2"
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
 
 # Reads the desktop's light or dark preference from the XDG portal; already
 # built for the file dialog, so no new crates.

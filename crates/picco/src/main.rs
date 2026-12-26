@@ -95,9 +95,13 @@ fn answer(asked: cli::Asked) -> i32 {
     let (mut out, mut err) = (std::io::stdout(), std::io::stderr());
     match asked {
         cli::Asked::Window(_) => 0,
-        cli::Asked::Export(words) => {
+        cli::Asked::Run(command, words) => {
             picco_core::plugins::set(picco_core::config::load_plugins());
-            cli::export(&words, &mut out, &mut err)
+            // Printed in large pieces: a list of a whole library has many lines.
+            let mut out = std::io::BufWriter::new(out);
+            let code = cli::run(command, &words, &mut out, &mut err);
+            let _ = out.flush();
+            code
         }
         cli::Asked::Print(text) => {
             let _ = write!(out, "{text}");

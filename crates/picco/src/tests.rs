@@ -276,13 +276,13 @@ fn a_later_start_hands_its_photos_and_folders_to_picco() {
     wait_until(&mut harness, "the folder scan", |app| app.folder_count() == 1);
 
     // A photo in the library opens in the viewer.
-    tx.send(vec![fixture.dir.join("c.png")]).unwrap();
+    tx.send(crate::single::Letter::Open(vec![fixture.dir.join("c.png")])).unwrap();
     harness.run_steps(2);
     assert!(harness.state().is_viewing());
     assert_eq!(harness.state().selected_names(), ["c.png"]);
 
     // So does one elsewhere, with its folder for this run only.
-    tx.send(vec![elsewhere.join("y.png")]).unwrap();
+    tx.send(crate::single::Letter::Open(vec![elsewhere.join("y.png")])).unwrap();
     harness.run_steps(2);
     assert_eq!(harness.state().selected_names(), ["y.png"]);
     wait_until(&mut harness, "the folder scan", |app| app.folder_count() == 2);
@@ -291,7 +291,7 @@ fn a_later_start_hands_its_photos_and_folders_to_picco() {
     assert_eq!(harness.state().watched_count(), 1, "the folder is not kept");
 
     // A folder is added to the library.
-    tx.send(vec![elsewhere.clone()]).unwrap();
+    tx.send(crate::single::Letter::Open(vec![elsewhere.clone()])).unwrap();
     harness.run_steps(2);
     assert_eq!(harness.state().watched_count(), 2);
     let _ = std::fs::remove_dir_all(&elsewhere);
@@ -1782,6 +1782,23 @@ fn settings_come_back_next_time() {
     // The year comes back open, its month showing.
     assert_eq!(harness.get_all_by_label_contains(&in_year).count(), 2);
     assert_eq!(again.get("left_sections"), settings.get("left_sections"));
+}
+
+#[test]
+fn takes_in_what_a_command_changed() {
+    let fixture = Fixture::new("changed");
+    let mut harness = harness(&fixture.dir);
+    wait_until(&mut harness, "the folder scan", |app| app.folder_count() == 1);
+    let mut photos = picco_core::photos::Photos::at(&[fixture.dir.join("a.png")], false);
+    assert_eq!(photos.edit(|meta| meta.keywords.push("sea".into())).0.len(), 1);
+    let (tx, rx) = std::sync::mpsc::channel();
+    harness.state_mut().listen(rx);
+    tx.send(crate::single::Letter::Changed(vec![fixture.dir.clone()])).unwrap();
+    wait_until(&mut harness, "the new tag", |app| app.keywords_of("a.png") == ["sea"]);
+    // A change made in the window keeps it.
+    harness.state_mut().star_all();
+    let ini = fixture.ini();
+    assert!(ini.contains("keywords=sea") && ini.contains("star=yes") && ini.contains("backuphash=4242"), "{ini}");
 }
 
 #[test]

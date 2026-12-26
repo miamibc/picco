@@ -470,13 +470,31 @@ on the picture also pauses and plays it, and ▶ / ⏸ show when the mouse moves
 | --- | --- |
 | `picco FOLDER…` | add folders to the library |
 | `picco PHOTO…` | open a photo |
+| `picco list` | find photos by name, tag, date, place, color, album or star; prints paths or JSON |
+| `picco info PHOTO…` | what is known of a photo; `--all` adds every field of its metadata |
+| `picco tag`, `star`, `caption`, `rotate` | change many photos at once; only `.picasa.ini` is written |
 | `picco export --to DIR FOLDER…` | write photos with their edits into a folder |
-| `picco -h`, `--help`, `picco help` | help; `picco export --help` is about export |
+| `picco collage --to FILE FOLDER…` | put photos on one page |
+| `picco movie --to FILE.mp4 FOLDER…` | make a film of photos (needs ffmpeg) |
+| `picco duplicates` | find files that are the same; nothing is deleted |
+| `picco folders` | show, `--add` and `--remove` the folders of the library |
+| `picco -h`, `--help`, `picco help` | help; each command has its own `--help` |
 | `picco -v`, `-V`, `--version` | the version |
 | `picco -- …` | names that start with a dash are files, too |
 
 An unknown option or a path that is not there is an error (exit code 2), and
 Picco does not open. The list is also in **Help → Command Line**.
+
+`list`, `duplicates` and `folders` look at the library Picco shows; `list` and
+`duplicates` take other folders, too. A Picco that is open takes in the changes
+at once. For example:
+
+```sh
+picco list --tag sea --since 2011-06 --until 2011-08     # the sea in summer 2011
+picco list --starred -0 | xargs -0 picco export --to ~/Best
+picco tag --add club --remove party ~/Pictures/Club
+picco list --json --place Tallinn | jq '.[].path'
+```
 
 ## Keyboard shortcuts
 

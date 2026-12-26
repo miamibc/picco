@@ -9,6 +9,7 @@ use crate::grid::{
 use crate::icons;
 use crate::info::{InfoPanel, TagAction};
 use crate::nav::{NavRow, nav_header, nav_header_menu, nav_row};
+use crate::single::Letter;
 use crate::slideshow::{Slideshow, SlideshowAction};
 use crate::thumbs::{Thumb, ThumbCache};
 use crate::viewer::{self, Viewer, ViewerAction};
@@ -101,7 +102,7 @@ pub struct PiccoApp {
     /// them, and not kept.
     visiting: Vec<PathBuf>,
     /// Photos and folders handed over by later starts of Picco.
-    asked: Option<std::sync::mpsc::Receiver<Vec<PathBuf>>>,
+    asked: Option<Receiver<Letter>>,
     folders: Vec<Folder>,
     source: Option<Source>,
     /// The photo the keyboard and the viewer work on.
@@ -453,15 +454,31 @@ impl PiccoApp {
     }
 
     /// Takes what later starts of Picco hand over (see `single`).
-    pub fn listen(&mut self, asked: std::sync::mpsc::Receiver<Vec<PathBuf>>) {
+    pub fn listen(&mut self, asked: std::sync::mpsc::Receiver<Letter>) {
         self.asked = Some(asked);
     }
 
     /// Does what a later start of Picco was asked to: adds the folders,
-    /// opens the photos, and brings the window to the front.
+    /// opens the photos, and brings the window to the front; or takes in what
+    /// a command changed.
     fn take_asked(&mut self, ctx: &egui::Context) {
-        let asked: Vec<Vec<PathBuf>> = self.asked.as_ref().map(|rx| rx.try_iter().collect()).unwrap_or_default();
-        for paths in asked {
+        let asked: Vec<Letter> = self.asked.as_ref().map(|rx| rx.try_iter().collect()).unwrap_or_default();
+        for letter in asked {
+            let paths = match letter {
+                Letter::Open(paths) => paths,
+                Letter::Changed(folders) => {
+                    self.reload_metas(&folders);
+                    continue;
+                }
+                Letter::Folders => {
+                    let rules = picco_core::photos::library_rules();
+                    if rules != self.rules {
+                        self.rules = rules;
+                        self.rescan(ctx);
+                    }
+                    continue;
+                }
+            };
             let (files, folders): (Vec<PathBuf>, Vec<PathBuf>) = paths.into_iter().partition(|p| p.is_file());
             for folder in folders.into_iter().filter(|f| f.is_dir()) {
                 if !self.rules.state(&folder).in_library() {
@@ -474,6 +491,17 @@ impl PiccoApp {
             self.open_files(ctx, files);
             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+        }
+    }
+
+    /// Reads what is known of the photos in these folders again.
+    pub fn reload_metas(&mut self, dirs: &[PathBuf]) {
+        for folder in self.folders.iter_mut().filter(|f| dirs.contains(&f.path)) {
+            match folder.reload_ini() {
+                Ok(changed) => changed.iter().for_each(|&i| self.thumbs.invalidate(&folder.files[i].path)),
+                Err(e) => self.toasts.warn(tr!("Could not read {path}: {e}", path = folder.path.display(), e = e)),
+            }
+            self.albums_dirty = true;
         }
     }
 
@@ -1115,7 +1143,7 @@ impl PiccoApp {
                         && (!starred || f.meta.star)
                         && (!self.videos_only || f.kind == picco_core::media::MediaKind::Video)
                         && self.colors.matches(f, colors);
-                    let matches = words.is_empty() || matches_query(folder, f, words);
+                    let matches = words.is_empty() || picco_core::photos::matches_text(folder, f, words);
                     let kept = keep == Some((fi, i)) && in_album && in_month && in_place;
                     (visible && matches || kept).then_some((fi, i))
                 })
@@ -4374,14 +4402,6 @@ enum ExportProgress {
     Failed(String),
 }
 
-/// Search matches file and folder names, captions and keywords.
-fn matches_query(folder: &Folder, file: &MediaFile, query: &str) -> bool {
-    file.name().to_lowercase().contains(query)
-        || folder.name.to_lowercase().contains(query)
-        || file.meta.caption.as_ref().is_some_and(|c| c.to_lowercase().contains(query))
-        || file.meta.keywords.iter().any(|k| k.to_lowercase().contains(query))
-}
-
 /// Read-only probes and shortcuts for UI tests.
 #[cfg(test)]
 impl PiccoApp {
@@ -4714,6 +4734,11 @@ impl PiccoApp {
 
     pub fn updates(&mut self) -> &mut crate::updates::Updates {
         &mut self.updates
+    }
+
+    pub fn star_all(&mut self) {
+        let all = self.listing();
+        self.edit_files(&all, |meta| meta.star = true);
     }
 
     pub fn watched(&self) -> &[PathBuf] {

@@ -29,6 +29,7 @@ pub mod meta;
 pub mod metadata;
 pub mod movie;
 pub mod ops;
+pub mod photos;
 pub mod plugins;
 pub mod raw;
 pub mod rect64;

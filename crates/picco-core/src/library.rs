@@ -125,6 +125,23 @@ impl Folder {
         self.ini.save(&self.ini_path)
     }
 
+    /// Reads the INI again, after another program changed it. Returns the
+    /// photos whose settings are not what they were.
+    pub fn reload_ini(&mut self) -> io::Result<Vec<usize>> {
+        let (path, ini) = PicasaIni::load_for_folder(&self.path)?
+            .unwrap_or_else(|| (self.path.join(crate::ini::FILE_NAME), PicasaIni::default()));
+        (self.ini_path, self.ini) = (path, ini);
+        let mut changed = Vec::new();
+        for (i, file) in self.files.iter_mut().enumerate() {
+            let meta = self.ini.section(&file.name()).map(PhotoMeta::from_section).unwrap_or_default();
+            if meta != file.meta {
+                file.meta = meta;
+                changed.push(i);
+            }
+        }
+        Ok(changed)
+    }
+
     pub fn file_name(path: &Path) -> String {
         path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.display().to_string())
     }
