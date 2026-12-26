@@ -316,7 +316,7 @@ msgstr "Пересканировать папки"
 msgid "Exit"
 msgstr "Выход"
 
-#: crates/picco/src/app.rs:2323 crates/picco/src/viewer.rs:636 crates/picco/src/viewer.rs:643 crates/picco/src/viewer.rs:1054
+#: crates/picco/src/app.rs:2323 crates/picco/src/viewer.rs:636 crates/picco/src/viewer.rs:643 crates/picco/src/viewer.rs:1051
 msgid "Edit"
 msgstr "Правка"
 
@@ -464,15 +464,15 @@ msgstr "О Picco"
 msgid "Export Picture to Folder…"
 msgstr "Экспорт в папку…"
 
-#: crates/picco/src/app.rs:2427 crates/picco/src/viewer.rs:2397
+#: crates/picco/src/app.rs:2427 crates/picco/src/viewer.rs:2394
 msgid "Save"
 msgstr "Сохранить"
 
-#: crates/picco/src/app.rs:2427 crates/picco/src/viewer.rs:2403
+#: crates/picco/src/app.rs:2427 crates/picco/src/viewer.rs:2400
 msgid "Write the edits into the file; the original is kept"
 msgstr "Записать правки в файл; оригинал сохранится"
 
-#: crates/picco/src/app.rs:2430 crates/picco/src/viewer.rs:2408
+#: crates/picco/src/app.rs:2430 crates/picco/src/viewer.rs:2405
 msgid "Save a Copy"
 msgstr "Сохранить копию"
 
@@ -488,11 +488,11 @@ msgstr "Вернуть оригинал, сохранённый командой
 msgid "Rename…"
 msgstr "Переименовать…"
 
-#: crates/picco/src/app.rs:2440 crates/picco/src/app.rs:2710 crates/picco/src/app.rs:2743 crates/picco/src/viewer.rs:801
+#: crates/picco/src/app.rs:2440 crates/picco/src/app.rs:2710 crates/picco/src/app.rs:2743 crates/picco/src/viewer.rs:798
 msgid "Locate on Disk"
 msgstr "Показать на диске"
 
-#: crates/picco/src/app.rs:2443 crates/picco/src/app.rs:2713 crates/picco/src/viewer.rs:798
+#: crates/picco/src/app.rs:2443 crates/picco/src/app.rs:2713 crates/picco/src/viewer.rs:795
 msgid "Open in Editor"
 msgstr "Открыть в редакторе"
 
@@ -576,7 +576,7 @@ msgstr "Скрыть"
 msgid "Unhide"
 msgstr "Показать"
 
-#: crates/picco/src/app.rs:2706 crates/picco/src/viewer.rs:795
+#: crates/picco/src/app.rs:2706 crates/picco/src/viewer.rs:792
 msgid "Export to Folder…"
 msgstr "Экспорт в папку…"
 
@@ -612,15 +612,15 @@ msgstr "Новый альбом…"
 msgid "Star / Unstar"
 msgstr "Звёздочка вкл/выкл"
 
-#: crates/picco/src/app.rs:2794 crates/picco/src/viewer.rs:1141 crates/picco/src/viewer.rs:2377
+#: crates/picco/src/app.rs:2794 crates/picco/src/viewer.rs:1138 crates/picco/src/viewer.rs:2374
 msgid "I'm Feeling Lucky"
 msgstr "Мне повезёт!"
 
-#: crates/picco/src/app.rs:2795 crates/picco/src/viewer.rs:1142 crates/picco/src/viewer.rs:2378
+#: crates/picco/src/app.rs:2795 crates/picco/src/viewer.rs:1139 crates/picco/src/viewer.rs:2375
 msgid "Auto Contrast"
 msgstr "Автокоррекция контраста"
 
-#: crates/picco/src/app.rs:2796 crates/picco/src/viewer.rs:1143 crates/picco/src/viewer.rs:2379
+#: crates/picco/src/app.rs:2796 crates/picco/src/viewer.rs:1140 crates/picco/src/viewer.rs:2376
 msgid "Auto Color"
 msgstr "Автокоррекция цвета"
 
@@ -636,7 +636,7 @@ msgstr "Тона теплее"
 msgid "Film Grain"
 msgstr "Зернистость фотоплёнки"
 
-#: crates/picco/src/app.rs:2800 crates/picco/src/viewer.rs:2381 crates/picco-core/src/effects.rs:98
+#: crates/picco/src/app.rs:2800 crates/picco/src/viewer.rs:2378 crates/picco-core/src/effects.rs:98
 msgid "Sharpen"
 msgstr "Увеличить резкость"
 
@@ -724,7 +724,7 @@ msgstr "Ничего не нашлось. Может, это был сон?"
 msgid "Selected photos"
 msgstr "Выделенные фото"
 
-#: crates/picco/src/app.rs:3530 crates/picco/src/viewer.rs:809
+#: crates/picco/src/app.rs:3530 crates/picco/src/viewer.rs:806
 msgid "More"
 msgstr "Ещё"
 
@@ -1144,7 +1144,7 @@ msgstr "Фон на полном экране: чёрный, белый, сре�
 msgid "Undo / redo an edit"
 msgstr "Отменить / вернуть правку"
 
-#: crates/picco/src/app.rs:4976
+#: crates/picco/src/app.rs:4976 crates/picco/src/viewer.rs:1583
 msgid "Compare with the original"
 msgstr "Сравнить с оригиналом"
 
@@ -1858,7 +1858,7 @@ msgstr "Добавить папку"
 msgid "Add this folder to Picco"
 msgstr "Добавить эту папку в Picco"
 
-#: crates/picco/src/grid.rs:956 crates/picco/src/viewer.rs:1609
+#: crates/picco/src/grid.rs:956 crates/picco/src/viewer.rs:1606
 msgid "Edited"
 msgstr "Есть правки"
 
@@ -2134,7 +2134,7 @@ msgstr "Как экран"
 msgid "Drag over the photo to choose what stays"
 msgstr "Обведите на фото то, что останется"
 
-#: crates/picco/src/tools.rs:325 crates/picco/src/viewer.rs:1139 crates/picco/src/viewer.rs:2374
+#: crates/picco/src/tools.rs:325 crates/picco/src/viewer.rs:1136 crates/picco/src/viewer.rs:2371
 msgid "Crop"
 msgstr "Кадрирование"
 
@@ -2190,7 +2190,7 @@ msgstr "Слева"
 msgid "Defaults"
 msgstr "По умолчанию"
 
-#: crates/picco/src/tools.rs:794 crates/picco/src/viewer.rs:1144 crates/picco/src/viewer.rs:2376
+#: crates/picco/src/tools.rs:794 crates/picco/src/viewer.rs:1141 crates/picco/src/viewer.rs:2373
 msgid "Red Eye"
 msgstr "Красные глаза"
 
@@ -2198,7 +2198,7 @@ msgstr "Красные глаза"
 msgid "Drag a frame around each red eye. Click a frame to take it away."
 msgstr "Обведите рамкой каждый красный глаз. Щелчок по рамке убирает её."
 
-#: crates/picco/src/tools.rs:825 crates/picco/src/viewer.rs:1140 crates/picco/src/viewer.rs:2375
+#: crates/picco/src/tools.rs:825 crates/picco/src/viewer.rs:1137 crates/picco/src/viewer.rs:2372
 msgid "Straighten"
 msgstr "Выравнивание"
 
@@ -2302,179 +2302,179 @@ msgstr "Сохранить кадр как фото"
 msgid "Save the frame on screen next to the video"
 msgstr "Сохранить кадр с экрана рядом с видео"
 
-#: crates/picco/src/viewer.rs:684 crates/picco/src/viewer.rs:692 crates/picco/src/viewer.rs:1483 crates/picco/src/viewer.rs:1608
-msgid "Original"
-msgstr "Оригинал"
-
-#: crates/picco/src/viewer.rs:684 crates/picco/src/viewer.rs:692 crates/picco/src/viewer.rs:1586
+#: crates/picco/src/viewer.rs:684 crates/picco/src/viewer.rs:686
 msgid "Compare"
 msgstr "Сравнение"
 
-#: crates/picco/src/viewer.rs:697
+#: crates/picco/src/viewer.rs:691
 msgid "Click to end the comparison, hold to see the original alone; the \\ key does the same"
 msgstr "Щёлкните, чтобы закончить сравнение, держите, чтобы видеть только оригинал; клавиша \\ делает то же"
 
-#: crates/picco/src/viewer.rs:699
+#: crates/picco/src/viewer.rs:693
 msgid "Click to compare with the original side by side, hold to see it alone; the \\ key does the same"
 msgstr "Щёлкните, чтобы сравнить с оригиналом, держите, чтобы видеть только его; клавиша \\ делает то же"
 
-#: crates/picco/src/viewer.rs:704
+#: crates/picco/src/viewer.rs:698
 msgid "No edits to compare with"
 msgstr "Нет правок для сравнения"
 
-#: crates/picco/src/viewer.rs:753
+#: crates/picco/src/viewer.rs:750
 msgid "Add a caption. Future you will thank you."
 msgstr "Добавьте подпись. Вы из будущего скажете спасибо."
 
-#: crates/picco/src/viewer.rs:786
+#: crates/picco/src/viewer.rs:783
 msgid "Back to Library"
 msgstr "В библиотеку"
 
-#: crates/picco/src/viewer.rs:812
+#: crates/picco/src/viewer.rs:809
 msgid "Full screen (F or F11; Esc to leave)"
 msgstr "Полный экран (F или F11; выход — Esc)"
 
-#: crates/picco/src/viewer.rs:816
+#: crates/picco/src/viewer.rs:813
 msgid "Properties and tags (Alt+Enter)"
 msgstr "Свойства и теги (Alt+Enter)"
 
-#: crates/picco/src/viewer.rs:836
+#: crates/picco/src/viewer.rs:833
 msgid "Back to Viewer"
 msgstr "К просмотру"
 
-#: crates/picco/src/viewer.rs:846
+#: crates/picco/src/viewer.rs:843
 msgid "Redo"
 msgstr "Вернуть"
 
-#: crates/picco/src/viewer.rs:846
+#: crates/picco/src/viewer.rs:843
 msgid "Bring the edit back (Ctrl+Y)"
 msgstr "Вернуть правку (Ctrl+Y)"
 
-#: crates/picco/src/viewer.rs:849
+#: crates/picco/src/viewer.rs:846
 msgid "Undo"
 msgstr "Отменить"
 
-#: crates/picco/src/viewer.rs:850
+#: crates/picco/src/viewer.rs:847
 msgid "Remove the last edit (Ctrl+Z)"
 msgstr "Отменить последнюю правку (Ctrl+Z)"
 
-#: crates/picco/src/viewer.rs:864
+#: crates/picco/src/viewer.rs:861
 msgid "No edits"
 msgstr "Без правок"
 
-#: crates/picco/src/viewer.rs:866
+#: crates/picco/src/viewer.rs:863
 msgid "Edits: {n} · file unchanged"
 msgstr "Правок: {n} · файл не изменён"
 
-#: crates/picco/src/viewer.rs:880
+#: crates/picco/src/viewer.rs:877
 msgid "file date {date}"
 msgstr "дата файла {date}"
 
-#: crates/picco/src/viewer.rs:891
+#: crates/picco/src/viewer.rs:888
 msgid "{size} (original {original})"
 msgstr "{size} (исходный {original})"
 
-#: crates/picco/src/viewer.rs:944
+#: crates/picco/src/viewer.rs:941
 msgid "Fit the photo in the window"
 msgstr "Вписать фото в окно"
 
-#: crates/picco/src/viewer.rs:952
+#: crates/picco/src/viewer.rs:949
 msgid "One photo pixel per screen pixel"
 msgstr "Один пиксель фото на пиксель экрана"
 
-#: crates/picco/src/viewer.rs:981
+#: crates/picco/src/viewer.rs:978
 msgid "Keep this zoom from photo to photo"
 msgstr "Оставить этот масштаб для всех фото"
 
-#: crates/picco/src/viewer.rs:993
+#: crates/picco/src/viewer.rs:990
 msgid "Zoom (Ctrl+wheel; drag the photo to look around)"
 msgstr "Масштаб (Ctrl+колесо; фото можно двигать мышью)"
 
-#: crates/picco/src/viewer.rs:1060
+#: crates/picco/src/viewer.rs:1057
 msgid "Back to Viewer (Esc)"
 msgstr "К просмотру (Esc)"
 
-#: crates/picco/src/viewer.rs:1106
+#: crates/picco/src/viewer.rs:1103
 msgid "Basic"
 msgstr "Основное"
 
-#: crates/picco/src/viewer.rs:1107 crates/picco/src/viewer.rs:2380
+#: crates/picco/src/viewer.rs:1104 crates/picco/src/viewer.rs:2377
 msgid "Tuning"
 msgstr "Настройка"
 
-#: crates/picco/src/viewer.rs:1108
+#: crates/picco/src/viewer.rs:1105
 msgid "Effects"
 msgstr "Эффекты"
 
-#: crates/picco/src/viewer.rs:1200 crates/picco-core/src/effects.rs:384 crates/picco-core/src/effects.rs:392 crates/picco-core/src/effects.rs:402
+#: crates/picco/src/viewer.rs:1197 crates/picco-core/src/effects.rs:384 crates/picco-core/src/effects.rs:392 crates/picco-core/src/effects.rs:402
 msgid "Fill Light"
 msgstr "Выравнивающее осветление"
 
-#: crates/picco/src/viewer.rs:1201 crates/picco-core/src/effects.rs:403
+#: crates/picco/src/viewer.rs:1198 crates/picco-core/src/effects.rs:403
 msgid "Highlights"
 msgstr "Осветление"
 
-#: crates/picco/src/viewer.rs:1202 crates/picco-core/src/effects.rs:404
+#: crates/picco/src/viewer.rs:1199 crates/picco-core/src/effects.rs:404
 msgid "Shadows"
 msgstr "Затенение"
 
-#: crates/picco/src/viewer.rs:1203 crates/picco-core/src/effects.rs:357 crates/picco-core/src/effects.rs:411
+#: crates/picco/src/viewer.rs:1200 crates/picco-core/src/effects.rs:357 crates/picco-core/src/effects.rs:411
 msgid "Color Temperature"
 msgstr "Цветовая температура"
 
-#: crates/picco/src/viewer.rs:1242
+#: crates/picco/src/viewer.rs:1239
 msgid "Reset Sliders"
 msgstr "Сбросить ползунки"
 
-#: crates/picco/src/viewer.rs:1271
+#: crates/picco/src/viewer.rs:1268
 msgid "Creative Kit"
 msgstr "Фотостудия"
 
-#: crates/picco/src/viewer.rs:1300 crates/picco/src/viewer.rs:1305 crates/picco/src/viewer.rs:1307
+#: crates/picco/src/viewer.rs:1297 crates/picco/src/viewer.rs:1302 crates/picco/src/viewer.rs:1304
 msgid "Applied"
 msgstr "Применено"
 
-#: crates/picco/src/viewer.rs:1312
+#: crates/picco/src/viewer.rs:1309
 msgid "Undo All"
 msgstr "Отменить все"
 
-#: crates/picco/src/viewer.rs:1324
+#: crates/picco/src/viewer.rs:1321
 msgid "No edits. The photo is fine as it is."
 msgstr "Правок нет. Фото и так прекрасно."
 
-#: crates/picco/src/viewer.rs:1336
+#: crates/picco/src/viewer.rs:1333
 msgid "{n} not shown yet (kept in the file)"
 msgstr "Ещё не показано: {n} (сохраняются в файле)"
 
-#: crates/picco/src/viewer.rs:1337
+#: crates/picco/src/viewer.rs:1334
 msgid "Picco keeps edits it cannot draw yet, so Picasa still sees them."
 msgstr "Picco сохраняет правки, которые пока не умеет рисовать, чтобы их видела Picasa."
 
-#: crates/picco/src/viewer.rs:1545
+#: crates/picco/src/viewer.rs:1480 crates/picco/src/viewer.rs:1605
+msgid "Original"
+msgstr "Оригинал"
+
+#: crates/picco/src/viewer.rs:1542
 msgid "Picco squinted at this file and gave up:\n{error}"
 msgstr "Picco прищурился, глядя на этот файл, и сдался:\n{error}"
 
-#: crates/picco/src/viewer.rs:1661
+#: crates/picco/src/viewer.rs:1658
 msgid "Previous (Left arrow; Home for the first)"
 msgstr "Предыдущее (стрелка влево; Home — первое)"
 
-#: crates/picco/src/viewer.rs:1668
+#: crates/picco/src/viewer.rs:1665
 msgid "Next (Right arrow; End for the last)"
 msgstr "Следующее (стрелка вправо; End — последнее)"
 
-#: crates/picco/src/viewer.rs:2290
+#: crates/picco/src/viewer.rs:2287
 msgid "{n} of {count}"
 msgstr "{n} из {count}"
 
-#: crates/picco/src/viewer.rs:2382 crates/picco-core/src/effects.rs:109
+#: crates/picco/src/viewer.rs:2379 crates/picco-core/src/effects.rs:109
 msgid "Saturation"
 msgstr "Насыщенность"
 
-#: crates/picco/src/viewer.rs:2415
+#: crates/picco/src/viewer.rs:2412
 msgid "A new file next to this one; this one stays as it is"
 msgstr "Новый файл рядом с этим; этот останется как есть"
 
-#: crates/picco/src/viewer.rs:2422
+#: crates/picco/src/viewer.rs:2419
 msgid "Until you press Save, the file does not change: the edits live in .picasa.ini."
 msgstr "Пока не нажато «Сохранить», файл не меняется — правки живут в .picasa.ini."
 

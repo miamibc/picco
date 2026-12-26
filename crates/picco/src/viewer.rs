@@ -676,30 +676,24 @@ impl Viewer {
     }
 
     /// Compare: a click shows the original beside the edited photo, with a
-    /// line between them to drag, and a click on the button, Original by then,
-    /// goes back. Held down, it shows the original alone. So does the \ key.
+    /// line between them to drag, and another click goes back. Held down, it shows the original alone. So does the \ key.
     fn compare_button(&mut self, ui: &mut egui::Ui, file: &MediaFile, icon: bool) {
         let edited = self.texture.is_some() && !file.meta.filters.0.is_empty();
-        let held = std::mem::take(&mut self.show_original);
-        let label = if held || self.compare.is_some() { tr!("Original") } else { tr!("Compare") };
-        // As wide as the longer of its two words, so it keeps its size and
-        // the bar does not jump.
-        let font = egui::TextStyle::Button.resolve(ui.style());
-        let words =
-            |text: &str| ui.painter().layout_no_wrap(text.to_owned(), font.clone(), egui::Color32::WHITE).size().x;
-        let spacing = ui.spacing();
-        let icon_width = if icon { icons::SIZE + spacing.icon_spacing } else { 0.0 };
-        let width = icon_width + 2.0 * spacing.button_padding.x + words(tr!("Original")).max(words(tr!("Compare")));
-        let button =
-            if icon { egui::Button::new((icons::atom(icons::COMPARE), label)) } else { egui::Button::new(label) };
-        let button = button.frame_when_inactive(false).selected(self.compare.is_some());
-        let hint = if self.compare.is_some() {
+        let on = self.compare.is_some();
+        let button = if icon {
+            egui::Button::new((icons::atom(icons::COMPARE), tr!("Compare")))
+        } else {
+            egui::Button::new(tr!("Compare"))
+        };
+        // It stays pressed in while comparing.
+        let button = button.selected(on).frame_when_inactive(on);
+        let hint = if on {
             tr!("Click to end the comparison, hold to see the original alone; the \\ key does the same")
         } else {
             tr!("Click to compare with the original side by side, hold to see it alone; the \\ key does the same")
         };
         let button = ui
-            .add_enabled(edited, button.min_size(egui::vec2(width.ceil(), 36.0)))
+            .add_enabled(edited, button.min_size(egui::vec2(0.0, 36.0)))
             .on_hover_text(hint)
             .on_disabled_hover_text(tr!("No edits to compare with"));
         let now = ui.input(|i| i.time);
@@ -707,7 +701,10 @@ impl Viewer {
         let keys_free = !ui.ctx().egui_wants_keyboard_input();
         let (key_held, key_released) =
             ui.input(|i| (i.key_down(egui::Key::Backslash), i.key_released(egui::Key::Backslash)));
-        let down = button.is_pointer_button_down_on() || (keys_free && key_held);
+        // egui lets go of a button pressed for longer than a click or with
+        // the pointer moving; the original stays until the user lets go.
+        let still_down = self.show_original && ui.input(|i| i.pointer.primary_down());
+        let down = button.is_pointer_button_down_on() || still_down || (keys_free && key_held);
         if down {
             self.compare_pressed.get_or_insert(now);
         }
@@ -1583,7 +1580,7 @@ impl Viewer {
             egui::Rect::from_x_y_ranges(x - 12.0..=x + 12.0, seen.y_range())
         };
         let line = ui.interact(strip(split), ui.scope_id().with("compare line"), egui::Sense::drag());
-        line.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Splitter, true, tr!("Compare")));
+        line.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Splitter, true, tr!("Compare with the original")));
         if let Some(pointer) = line.interact_pointer_pos()
             && line.dragged()
         {

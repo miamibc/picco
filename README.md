@@ -258,7 +258,7 @@ tests), `make testdata` (a test library in `testdata/library`, see
   one too) and file size; for a video — frame size and duration.
 - **Compare** at the bottom puts the original beside the edited photo: the
   original on the left of a line, the edited photo on the right, and the line
-  can be dragged. The button turns into **Original**; a click on it, or
+  can be dragged. The button stays pressed in; another click on it, or
   **Esc**, ends the comparison. While the button is held, you see just the
   photo without edits. The **\\** key does the same: tap it to compare, hold it
   for the original.

@@ -593,8 +593,12 @@ fn hold_original_to_compare() {
     harness.step();
     assert_eq!(harness.state().showing_original(), (true, true), "held down");
     screenshot(&mut harness, "original");
-    // Held for longer than a click takes.
-    harness.run_steps(30);
+    // Held for long, and moved a little: until it is let go.
+    harness.hover_at(button + egui::vec2(9.0, 0.0));
+    for _ in 0..100 {
+        harness.step();
+        assert!(harness.state().showing_original().1, "held for long");
+    }
     harness.drop_at(button);
     harness.step();
     harness.step();
@@ -619,7 +623,7 @@ fn hold_original_to_compare() {
     harness.step();
     harness.step();
     assert_eq!(harness.state().showing_original(), (true, true), "held down while editing");
-    let held = harness.get_by_label("Original").rect();
+    let held = harness.get_by_label("Compare").rect();
     assert_eq!(held, idle, "the button keeps its size and place when pressed");
     harness.get_by_label("100%");
     screenshot(&mut harness, "original-editing");
@@ -641,7 +645,8 @@ fn compares_with_the_original_side_by_side() {
     harness.get_by_label("Compare").click();
     wait_until(&mut harness, "the comparison", |app| app.comparing() == Some(0.5));
     harness.run_steps(3);
-    harness.get_by_label("Original");
+    let toggled = |harness: &Harness<'_, PiccoApp>| harness.get_by_label("Compare").accesskit_node().toggled();
+    assert_eq!(toggled(&harness), Some(egui::accesskit::Toggled::True), "the button is pressed in");
     let photo = harness.get_by_label("Photo").rect();
     let line = harness.get_by_role(egui::Role::Splitter).rect().center();
     assert!((line.x - photo.center().x).abs() < 1.0);
@@ -657,7 +662,7 @@ fn compares_with_the_original_side_by_side() {
     assert!((split - 0.25).abs() < 0.03, "{split}");
     screenshot(&mut harness, "compare");
 
-    harness.get_by_label("Original").click();
+    harness.get_by_label("Compare").click();
     harness.run_steps(3);
     assert_eq!(harness.state().comparing(), None, "the button ends it");
     harness.key_press(Key::Backslash);
@@ -666,7 +671,7 @@ fn compares_with_the_original_side_by_side() {
     harness.key_press(Key::Escape);
     harness.run_steps(3);
     assert_eq!(harness.state().comparing(), None, "so does Esc");
-    harness.get_by_label("Compare");
+    assert_eq!(toggled(&harness), Some(egui::accesskit::Toggled::False));
 }
 
 #[test]
