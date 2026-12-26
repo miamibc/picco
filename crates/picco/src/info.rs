@@ -8,7 +8,7 @@ use picco_core::media::MediaKind;
 use picco_core::metadata;
 use picco_core::render::Histogram;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, channel};
 
 /// A file with its edits, as `path` and `rotate|filters`.
@@ -89,6 +89,12 @@ impl InfoPanel {
             action = self.tags(ui, targets);
         });
         action
+    }
+
+    /// The file changed on disk: its details are read again.
+    pub fn forget(&mut self, path: &Path) {
+        self.details.remove(path);
+        (self.levels.done, self.levels.job) = (None, None);
     }
 
     fn properties(&mut self, ui: &mut egui::Ui, file: &MediaFile) {
@@ -210,6 +216,8 @@ impl InfoPanel {
         ui.horizontal(|ui| {
             let field = ui.add(
                 egui::TextEdit::singleline(&mut self.new_tag)
+                    // Keeps the focus when the histogram appears above it.
+                    .id(egui::Id::unique("new tag"))
                     .hint_text(if targets.len() > 1 { tr!("Tag all selected…") } else { tr!("Add a tag…") })
                     .desired_width(160.0),
             );

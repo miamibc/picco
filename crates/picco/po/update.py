@@ -58,7 +58,7 @@ def collect():
         entry[0] = entry[0] or plural
         entry[1].append(place)
 
-    for path in sorted(UI.glob("*.rs")):
+    for path in sorted(UI.rglob("*.rs")):
         if path.name == "tests.rs":
             continue
         source = path.read_text()

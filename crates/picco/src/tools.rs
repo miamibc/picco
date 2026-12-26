@@ -1,7 +1,8 @@
-//! Interactive edit tools drawn over the photo: Crop and Straighten.
+//! Interactive edit tools drawn over the photo: Crop, Straighten and Red
+//! Eye.
 
 use eframe::egui::{self, Color32, Pos2, Rect, Stroke, Vec2, pos2};
-use picco_core::adjust::MAX_TILT_DEGREES;
+use picco_core::adjust::{self, MAX_TILT_DEGREES};
 use picco_core::effects::{self, Param, ParamValue, Spec};
 use picco_core::filters::{Filter, Value};
 use picco_core::rect64::Rect64;
@@ -11,6 +12,7 @@ pub enum Tool {
     Straighten {
         amount: f32,
     },
+    RedEye(RedEyeTool),
     /// Adjusting an effect's parameters before adding it to the stack.
     Effect {
         spec: &'static Spec,
@@ -728,6 +730,91 @@ pub fn effect_controls(ui: &mut egui::Ui, spec: &Spec, params: &mut [ParamValue]
         }
     });
     action
+}
+
+/// Framing red eyes on the photo.
+#[derive(Default)]
+pub struct RedEyeTool {
+    /// The frames, in unit coordinates of the photo before its quarter turns.
+    pub eyes: Vec<Rect>,
+    /// The frame being drawn: where it began and where it is now.
+    drag: Option<(Pos2, Pos2)>,
+}
+
+impl RedEyeTool {
+    /// A drag frames an eye; a click on a frame takes it away. Draws the
+    /// frames over the photo shown in `image_rect`.
+    pub fn interact(&mut self, painter: &egui::Painter, response: &egui::Response, image_rect: Rect, rotate: u8) {
+        let to_photo = |p: Pos2| {
+            let shown = ((p - image_rect.min) / image_rect.size()).to_pos2();
+            unrotate_point(pos2(shown.x.clamp(0.0, 1.0), shown.y.clamp(0.0, 1.0)), rotate)
+        };
+        let to_screen = |p: Pos2| image_rect.min + rotate_point(p, rotate).to_vec2() * image_rect.size();
+        let pointer = response.interact_pointer_pos().map(to_photo);
+        if response.drag_started()
+            && let Some(p) = response.ctx.input(|i| i.pointer.press_origin()).map(to_photo).or(pointer)
+        {
+            self.drag = Some((p, p));
+        }
+        if let (true, Some((_, to)), Some(p)) = (response.dragged(), &mut self.drag, pointer) {
+            *to = p;
+        }
+        if response.drag_stopped()
+            && let Some((from, to)) = self.drag.take()
+        {
+            let frame = Rect::from_two_pos(from, to);
+            // A slip of the hand is no frame.
+            if (frame.size() * image_rect.size()).min_elem() >= 3.0 {
+                self.eyes.push(frame);
+            }
+        }
+        if let (true, Some(p)) = (response.clicked(), pointer)
+            && let Some(i) = self.eyes.iter().rposition(|eye| eye.contains(p))
+        {
+            self.eyes.remove(i);
+        }
+        let over = response.hover_pos().map(to_photo).is_some_and(|p| self.eyes.iter().any(|eye| eye.contains(p)));
+        let cursor =
+            if over && self.drag.is_none() { egui::CursorIcon::PointingHand } else { egui::CursorIcon::Crosshair };
+        response.clone().on_hover_cursor(cursor);
+        let drawn = self.drag.map(|(from, to)| Rect::from_two_pos(from, to));
+        for eye in self.eyes.iter().copied().chain(drawn) {
+            let frame = Rect::from_two_pos(to_screen(eye.min), to_screen(eye.max));
+            painter.rect_stroke(
+                frame,
+                2.0,
+                Stroke::new(3.0, Color32::from_black_alpha(140)),
+                egui::StrokeKind::Outside,
+            );
+            painter.rect_stroke(frame, 2.0, Stroke::new(1.5, Color32::WHITE), egui::StrokeKind::Outside);
+        }
+    }
+
+    pub fn controls(&mut self, ui: &mut egui::Ui) -> Option<ToolAction> {
+        ui.heading(tr!("Red Eye"));
+        ui.label(tr!("Drag a frame around each red eye. Click a frame to take it away."));
+        let mut action = None;
+        ui.horizontal_wrapped(|ui| {
+            let any = !self.eyes.is_empty();
+            if ui.add_enabled(any, egui::Button::new(tr!("Apply"))).on_hover_text("Enter").clicked() {
+                action = self.filter().map(ToolAction::Apply);
+            }
+            if ui.button(tr!("Cancel")).on_hover_text("Esc").clicked() {
+                action = Some(ToolAction::Cancel);
+            }
+            if ui.add_enabled(any, egui::Button::new(tr!("Reset"))).clicked() {
+                self.eyes.clear();
+            }
+        });
+        action
+    }
+
+    /// The edit for the frames drawn so far, if there are any.
+    pub fn filter(&self) -> Option<Filter> {
+        let eyes = self.eyes.iter().map(|e| Rect64::from_unit([e.min.x, e.min.y, e.max.x, e.max.y]));
+        let eyes: Vec<_> = eyes.collect();
+        (!eyes.is_empty()).then(|| adjust::red_eye(&eyes))
+    }
 }
 
 pub fn straighten_filter(amount: f32) -> Filter {

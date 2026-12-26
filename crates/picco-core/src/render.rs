@@ -11,8 +11,23 @@ use std::path::Path;
 use std::time::Duration;
 
 /// Decodes a file at full size, upright according to its EXIF orientation.
-/// For videos this is a frame from the trim start, or a second in.
+/// For videos this is a frame from the trim start, or a second in. The user's
+/// format plugin for such files goes first; when it fails, Picco does it.
 pub fn decode(path: &Path, kind: MediaKind, meta: &PhotoMeta) -> io::Result<DynamicImage> {
+    match crate::plugins::decode(path, kind) {
+        Some(Ok(img)) => Ok(img),
+        Some(Err(e)) => decode_plainly(path, kind, meta).map_err(|_| e),
+        None => decode_plainly(path, kind, meta),
+    }
+}
+
+/// Like [`decode`] for small pictures, many at a time: a plugin, which may
+/// take seconds, only when Picco cannot open the file itself.
+pub fn decode_quickly(path: &Path, kind: MediaKind, meta: &PhotoMeta) -> io::Result<DynamicImage> {
+    decode_plainly(path, kind, meta).or_else(|e| crate::plugins::decode(path, kind).unwrap_or(Err(e)))
+}
+
+fn decode_plainly(path: &Path, kind: MediaKind, meta: &PhotoMeta) -> io::Result<DynamicImage> {
     match kind {
         MediaKind::Photo => {
             let mut decoder =

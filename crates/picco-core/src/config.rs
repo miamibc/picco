@@ -119,6 +119,19 @@ pub fn save_excluded_folders(folders: &[PathBuf]) -> io::Result<()> {
     save_list("excluded_folders.txt", folders)
 }
 
+/// The format plugins the user set up.
+pub fn load_plugins() -> Vec<crate::plugins::Plugin> {
+    let text = list_file("plugins.txt").and_then(|file| std::fs::read_to_string(file).ok());
+    crate::plugins::parse(&text.unwrap_or_default())
+}
+
+pub fn save_plugins(plugins: &[crate::plugins::Plugin]) -> io::Result<()> {
+    let file =
+        list_file("plugins.txt").ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no config directory"))?;
+    std::fs::create_dir_all(file.parent().unwrap_or(Path::new(".")))?;
+    std::fs::write(file, crate::plugins::format(plugins))
+}
+
 pub type Settings = std::collections::BTreeMap<String, String>;
 
 pub fn load_settings() -> Settings {

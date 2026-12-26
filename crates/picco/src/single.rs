@@ -30,6 +30,28 @@ pub enum Start {
     Alone,
 }
 
+/// What a later start asks of the Picco that runs.
+#[derive(Debug, PartialEq)]
+pub enum Letter {
+    /// To open these photos and folders and to come to the front.
+    Open(Vec<PathBuf>),
+    /// To read these folders' `.picasa.ini` again: a command changed them.
+    Changed(Vec<PathBuf>),
+    /// To read the lists of folders again.
+    Folders,
+}
+
+impl Letter {
+    /// The ending of the letter's file.
+    fn kind(&self) -> &'static str {
+        match self {
+            Self::Open(_) => "letter",
+            Self::Changed(_) => "changed",
+            Self::Folders => "folders",
+        }
+    }
+}
+
 pub struct First {
     lock: File,
     inbox: PathBuf,
@@ -44,7 +66,15 @@ pub fn start() -> Start {
     let Ok(lock) = File::options().create(true).write(true).truncate(false).open(dir.join("instance.lock")) else {
         return Start::Alone;
     };
-    match lock.try_lock() {
+    // After an update the old Picco may still be on its way out.
+    let patience = std::env::var_os(crate::updates::RESTARTED).map_or(Duration::ZERO, |_| Duration::from_secs(10));
+    let deadline = Instant::now() + patience;
+    let mut locked = lock.try_lock();
+    while matches!(locked, Err(fs::TryLockError::WouldBlock)) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+        locked = lock.try_lock();
+    }
+    match locked {
         Ok(()) => Start::First(First { lock, inbox }),
         Err(fs::TryLockError::WouldBlock) => Start::Second(inbox),
         Err(_) => Start::Alone,
@@ -54,16 +84,8 @@ pub fn start() -> Start {
 /// Hands `args` (photos and folders, as given on the command line) to the
 /// Picco that runs; false if it did not take them in time.
 pub fn hand_over(inbox: &Path, args: &[PathBuf]) -> bool {
-    let letter = args.iter().filter_map(|path| std::path::absolute(path).ok()).map(|path| to_bytes(&path));
-    let letter = letter.collect::<Vec<_>>().join(&0u8);
-    let nanos = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
-    let name = format!("{}-{nanos}", std::process::id());
-    let (draft, path) = (inbox.join(format!("{name}.tmp")), inbox.join(format!("{name}.letter")));
-    // Written whole before it shows up as a letter.
-    if fs::write(&draft, &letter).and_then(|()| fs::rename(&draft, &path)).is_err() {
-        let _ = fs::remove_file(&draft);
-        return false;
-    }
+    let paths = args.iter().filter_map(|path| std::path::absolute(path).ok()).collect();
+    let Ok(path) = post(inbox, &Letter::Open(paths)) else { return false };
     allow_to_come_forward();
     let deadline = Instant::now() + WAIT;
     while Instant::now() < deadline {
@@ -76,10 +98,56 @@ pub fn hand_over(inbox: &Path, args: &[PathBuf]) -> bool {
     fs::remove_file(&path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
 }
 
+/// Puts a letter into the inbox; returns its file, which goes away once the
+/// letter is taken.
+fn post(inbox: &Path, letter: &Letter) -> std::io::Result<PathBuf> {
+    let paths = match letter {
+        Letter::Open(paths) | Letter::Changed(paths) => paths.as_slice(),
+        Letter::Folders => &[],
+    };
+    let text = paths.iter().map(|path| to_bytes(path)).collect::<Vec<_>>().join(&0u8);
+    let nanos = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+    let name = format!("{}-{nanos}", std::process::id());
+    let (draft, path) = (inbox.join(format!("{name}.tmp")), inbox.join(format!("{name}.{}", letter.kind())));
+    // Written whole before it shows up as a letter.
+    fs::write(&draft, &text).and_then(|()| fs::rename(&draft, &path)).inspect_err(|_| {
+        let _ = fs::remove_file(&draft);
+    })?;
+    Ok(path)
+}
+
+/// Tells the Picco that runs, if one does, that a command changed what is
+/// known of `photos`. It would write its own, older idea over it otherwise.
+pub fn tell_photos_changed(photos: &[PathBuf]) {
+    let mut folders: Vec<PathBuf> = photos.iter().filter_map(|p| Some(p.parent()?.to_owned())).collect();
+    folders.dedup();
+    if !folders.is_empty() {
+        tell(&Letter::Changed(folders));
+    }
+}
+
+/// The same for the lists of folders in the library.
+pub fn tell_folders_changed() {
+    tell(&Letter::Folders);
+}
+
+/// Tests change photos too, and must not write to a real Picco's inbox.
+#[cfg(test)]
+fn tell(_letter: &Letter) {}
+
+#[cfg(not(test))]
+fn tell(letter: &Letter) {
+    let Some(dir) = picco_core::config::config_dir() else { return };
+    let Ok(lock) = File::options().write(true).open(dir.join("instance.lock")) else { return };
+    // The lock is free: no Picco runs. Let go of at once.
+    if matches!(lock.try_lock(), Err(fs::TryLockError::WouldBlock)) {
+        let _ = post(&dir.join("inbox"), letter);
+    }
+}
+
 impl First {
-    /// Watches the inbox; each letter comes out as the paths in it, and
-    /// wakes `ctx`. The lock goes with the watcher and holds while Picco runs.
-    pub fn listen(self, ctx: egui::Context) -> Receiver<Vec<PathBuf>> {
+    /// Watches the inbox; each letter comes out of the receiver and wakes `ctx`. The lock goes with the watcher and holds while Picco runs.
+    pub fn listen(self, ctx: egui::Context) -> Receiver<Letter> {
         let (tx, rx) = channel();
         std::thread::spawn(move || {
             let _lock = self.lock;
@@ -98,24 +166,29 @@ impl First {
 }
 
 /// The letters in `inbox`, each taken out as it is read.
-fn letters(inbox: &Path) -> Vec<Vec<PathBuf>> {
+fn letters(inbox: &Path) -> Vec<Letter> {
     let Ok(entries) = fs::read_dir(inbox) else { return Vec::new() };
     let mut letters = Vec::new();
     for path in entries.flatten().map(|entry| entry.path()) {
         let age = fs::metadata(&path).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
         let stale = age.is_none_or(|age| age > STALE);
         match path.extension().and_then(|e| e.to_str()) {
-            Some("letter") if !stale => {
+            Some(kind @ ("letter" | "changed" | "folders")) if !stale => {
                 let mut bytes = Vec::new();
                 let read = File::open(&path).and_then(|file| file.take(MOST).read_to_end(&mut bytes));
                 // Removed before it counts, so no letter is read twice.
                 if read.is_ok() && fs::remove_file(&path).is_ok() {
-                    letters.push(bytes.split(|&b| b == 0).filter(|p| !p.is_empty()).map(from_bytes).collect());
+                    let paths = bytes.split(|&b| b == 0).filter(|p| !p.is_empty()).map(from_bytes).collect();
+                    letters.push(match kind {
+                        "letter" => Letter::Open(paths),
+                        "changed" => Letter::Changed(paths),
+                        _ => Letter::Folders,
+                    });
                 }
             }
             // Left over from a start that gave up; a fresh draft is still
             // being written.
-            Some("letter" | "tmp") if stale => {
+            Some("letter" | "changed" | "folders" | "tmp") if stale => {
                 let _ = fs::remove_file(&path);
             }
             _ => {}
@@ -193,8 +266,13 @@ mod tests {
         let args = [PathBuf::from("/tmp/a photo.jpg"), PathBuf::from("/tmp/Фото")];
         assert!(hand_over(&inbox, &args), "taken");
         let found = reader.join().unwrap();
-        assert_eq!(found, vec![args.iter().map(|p| std::path::absolute(p).unwrap()).collect::<Vec<_>>()]);
+        assert_eq!(found, [Letter::Open(args.iter().map(|p| std::path::absolute(p).unwrap()).collect())]);
         assert!(letters(&inbox).is_empty(), "read once");
+        let changed = Letter::Changed(args.to_vec());
+        for letter in [changed, Letter::Folders] {
+            assert!(!post(&inbox, &letter).unwrap().with_extension("tmp").exists());
+            assert_eq!(letters(&inbox), [letter]);
+        }
         // With no one to take it, the letter is taken back.
         assert!(!hand_over(&inbox, &[]));
         assert_eq!(fs::read_dir(&inbox).unwrap().count(), 0);

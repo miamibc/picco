@@ -1,4 +1,6 @@
+use crate::backdrop::Backdrop;
 use crate::collage_view::{CollageAction, CollageView};
+use crate::export_view::ExportDialog;
 use crate::filmstrip;
 use crate::folder_manager::{FolderManager, FolderManagerAction};
 use crate::grid::{
@@ -7,11 +9,13 @@ use crate::grid::{
 use crate::icons;
 use crate::info::{InfoPanel, TagAction};
 use crate::nav::{NavRow, nav_header, nav_header_menu, nav_row};
+use crate::single::Letter;
 use crate::slideshow::{Slideshow, SlideshowAction};
 use crate::thumbs::{Thumb, ThumbCache};
 use crate::viewer::{self, Viewer, ViewerAction};
 use eframe::egui;
 use picco_core::album_file::{self, Album, Entry};
+use picco_core::colors::Colors;
 use picco_core::export::{self, ExportOptions};
 use picco_core::filters::{Filter, FilterStack};
 use picco_core::folders::FolderRules;
@@ -98,7 +102,7 @@ pub struct PiccoApp {
     /// them, and not kept.
     visiting: Vec<PathBuf>,
     /// Photos and folders handed over by later starts of Picco.
-    asked: Option<std::sync::mpsc::Receiver<Vec<PathBuf>>>,
+    asked: Option<Receiver<Letter>>,
     folders: Vec<Folder>,
     source: Option<Source>,
     /// The photo the keyboard and the viewer work on.
@@ -126,6 +130,8 @@ pub struct PiccoApp {
     starred_only: bool,
     /// Show only videos (the ▶ filter).
     videos_only: bool,
+    /// Photos of one color only, and what colors photos have.
+    colors: crate::color_filter::ColorFilter,
     show_hidden: bool,
     captions: CaptionMode,
     sort_by: SortBy,
@@ -166,6 +172,10 @@ pub struct PiccoApp {
     slideshow: Option<Slideshow>,
     collage: Option<CollageView>,
     scan: Option<Receiver<Vec<Folder>>>,
+    /// Looking for what other programs changed in the folders.
+    watch: crate::watch::Watch,
+    /// Where photos are after files came or went, for the grid's next frame.
+    renumbered: Option<HashMap<FileRef, FileRef>>,
     /// Media files found so far by the running scan.
     scan_found: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     /// The photo under the pointer in the grid, last frame.
@@ -175,6 +185,8 @@ pub struct PiccoApp {
     thumbs: ThumbCache,
     thumb_size: f32,
     export: Option<ExportDialog>,
+    /// How photos were exported last.
+    export_options: ExportOptions,
     export_job: Option<Receiver<ExportProgress>>,
     /// Pictures exported so far, and in all, for the progress window.
     export_count: (usize, usize),
@@ -190,6 +202,9 @@ pub struct PiccoApp {
     duplicates: Vec<FileRef>,
     duplicate_job: Option<Receiver<Vec<Vec<PathBuf>>>>,
     folder_manager: Option<FolderManager>,
+    /// The question about short paths in the folder lists.
+    full_paths: Option<crate::full_paths::FullPaths>,
+    updates: crate::updates::Updates,
     movie: Option<MovieDialog>,
     movie_job: Option<Receiver<MovieProgress>>,
     /// Photos prepared so far, and in all; ffmpeg runs once all are.
@@ -198,6 +213,8 @@ pub struct PiccoApp {
     folder_picker: Option<(FolderPurpose, Receiver<Option<PathBuf>>)>,
     picked_export_dir: Option<PathBuf>,
     show_options: bool,
+    /// The list of format plugins, while it is open.
+    plugins: Option<crate::plugins_view::PluginsDialog>,
     /// How many times Options said the settings are saved, to say it in
     /// turn three ways.
     settings_saved: usize,
@@ -214,6 +231,7 @@ pub struct PiccoApp {
     /// The small logo in the top bar.
     mark: Option<egui::TextureHandle>,
     show_shortcuts: bool,
+    show_commands: bool,
     /// Messages floating in the corner.
     toasts: crate::toast::Toasts,
     /// What the running folder scan is doing, shown with a spinner.
@@ -273,6 +291,7 @@ impl PiccoApp {
             focus_search: false,
             starred_only: false,
             videos_only: false,
+            colors: Default::default(),
             show_hidden: false,
             captions: CaptionMode::None,
             sort_by: SortBy::Date,
@@ -304,6 +323,7 @@ impl PiccoApp {
             thumbs: ThumbCache::new(ctx, persist_settings),
             thumb_size: 160.0,
             export: None,
+            export_options: ExportOptions::default(),
             export_job: None,
             export_count: (0, 0),
             rename: None,
@@ -314,12 +334,15 @@ impl PiccoApp {
             duplicates: Vec::new(),
             duplicate_job: None,
             folder_manager: None,
+            full_paths: None,
+            updates: Default::default(),
             movie: None,
             movie_job: None,
             movie_frames: (0, 0),
             folder_picker: None,
             picked_export_dir: None,
             show_options: false,
+            plugins: None,
             settings_saved: 0,
             confirm_trash: None,
             trash_without_asking: false,
@@ -329,9 +352,12 @@ impl PiccoApp {
             logo: None,
             mark: None,
             show_shortcuts: false,
+            show_commands: false,
             toasts: Default::default(),
             scan_note: String::new(),
             told_no_ffmpeg: false,
+            watch: Default::default(),
+            renumbered: None,
             persist_settings,
             theme: egui::ThemePreference::System,
             accent: crate::theme::Accent::default(),
@@ -355,6 +381,7 @@ impl PiccoApp {
             }
             app.saved_settings = config::load_settings();
             app.apply_settings(&app.saved_settings.clone());
+            app.updates.check_when_due(ctx);
         }
         if persist_settings {
             app.system_theme = crate::system_theme::watch(ctx);
@@ -362,6 +389,7 @@ impl PiccoApp {
         app.apply_theme(ctx);
         crate::theme::install_fonts(ctx);
         crate::theme::apply(ctx, app.accent);
+        app.full_paths = crate::full_paths::FullPaths::check(&app.rules);
         app.rescan(ctx);
         app
     }
@@ -432,15 +460,31 @@ impl PiccoApp {
     }
 
     /// Takes what later starts of Picco hand over (see `single`).
-    pub fn listen(&mut self, asked: std::sync::mpsc::Receiver<Vec<PathBuf>>) {
+    pub fn listen(&mut self, asked: std::sync::mpsc::Receiver<Letter>) {
         self.asked = Some(asked);
     }
 
     /// Does what a later start of Picco was asked to: adds the folders,
-    /// opens the photos, and brings the window to the front.
+    /// opens the photos, and brings the window to the front; or takes in what
+    /// a command changed.
     fn take_asked(&mut self, ctx: &egui::Context) {
-        let asked: Vec<Vec<PathBuf>> = self.asked.as_ref().map(|rx| rx.try_iter().collect()).unwrap_or_default();
-        for paths in asked {
+        let asked: Vec<Letter> = self.asked.as_ref().map(|rx| rx.try_iter().collect()).unwrap_or_default();
+        for letter in asked {
+            let paths = match letter {
+                Letter::Open(paths) => paths,
+                Letter::Changed(folders) => {
+                    self.reload_metas(&folders);
+                    continue;
+                }
+                Letter::Folders => {
+                    let rules = picco_core::photos::library_rules();
+                    if rules != self.rules {
+                        self.rules = rules;
+                        self.rescan(ctx);
+                    }
+                    continue;
+                }
+            };
             let (files, folders): (Vec<PathBuf>, Vec<PathBuf>) = paths.into_iter().partition(|p| p.is_file());
             for folder in folders.into_iter().filter(|f| f.is_dir()) {
                 if !self.rules.state(&folder).in_library() {
@@ -456,6 +500,17 @@ impl PiccoApp {
         }
     }
 
+    /// Reads what is known of the photos in these folders again.
+    pub fn reload_metas(&mut self, dirs: &[PathBuf]) {
+        for folder in self.folders.iter_mut().filter(|f| dirs.contains(&f.path)) {
+            match folder.reload_ini() {
+                Ok(changed) => changed.iter().for_each(|&i| self.thumbs.invalidate(&folder.files[i].path)),
+                Err(e) => self.toasts.warn(tr!("Could not read {path}: {e}", path = folder.path.display(), e = e)),
+            }
+            self.albums_dirty = true;
+        }
+    }
+
     /// Puts a folder shown only for this run into the library for good.
     fn keep_visiting(&mut self, ctx: &egui::Context, path: PathBuf) {
         self.visiting.retain(|v| v != &path);
@@ -463,7 +518,20 @@ impl PiccoApp {
         self.watch_folder(ctx, path);
     }
 
+    /// Keeps the list of format plugins and opens the photos anew with it.
+    fn use_plugins(&mut self, ctx: &egui::Context, plugins: Vec<picco_core::plugins::Plugin>) {
+        if self.persist_settings
+            && let Err(e) = config::save_plugins(&plugins)
+        {
+            self.toasts.warn(tr!("Could not save the settings: {e}", e = e));
+        }
+        picco_core::plugins::set(plugins);
+        self.viewer.forget_pictures();
+        self.rescan(ctx);
+    }
+
     fn rescan(&mut self, ctx: &egui::Context) {
+        self.watch.forget();
         let (tx, rx) = channel();
         let rules = self.rules.clone();
         let visiting = self.visiting.clone();
@@ -535,10 +603,13 @@ impl PiccoApp {
         set("accent", self.accent.key().into());
         set("language", self.language.clone().unwrap_or_else(|| "auto".into()));
         set("animations", self.animations.to_string());
+        crate::export_view::settings(&self.export_options, &mut set);
+        self.updates.settings(&mut set);
         set("ask_before_trash", self.ask_before_trash.to_string());
         set("slide_seconds", self.slide_seconds.to_string());
         let (zoom_mode, zoom) = self.viewer.zoom_setting();
         set("zoom_mode", zoom_mode.into());
+        set("backdrop", self.viewer.backdrop.key().into());
         set("zoom", zoom.map(|z| z.to_string()).unwrap_or_default());
         let (aspect, portrait) = self.viewer.crop_setting();
         set("crop_aspect", aspect.into());
@@ -615,12 +686,15 @@ impl PiccoApp {
         // main() sets the language itself, before the window opens.
         self.language = get("language").filter(|l| *l != "auto").map(str::to_owned);
         self.animations = flag("animations", true);
+        self.export_options = crate::export_view::from_settings(get);
+        self.updates.apply_settings(s);
         self.ask_before_trash = flag("ask_before_trash", true);
         self.slide_seconds = get("slide_seconds")
             .and_then(|v| v.parse::<f64>().ok())
             .map_or(crate::slideshow::DEFAULT_SECONDS, |s| s.clamp(1.0, 60.0));
         let zoom = get("zoom").and_then(|v| v.parse::<f32>().ok());
         self.viewer.set_zoom_setting(get("zoom_mode").unwrap_or("fit"), zoom);
+        self.viewer.backdrop = get("backdrop").and_then(Backdrop::from_key).unwrap_or_default();
         self.viewer.set_crop_setting(get("crop_aspect").unwrap_or_default(), flag("crop_portrait", false));
     }
 
@@ -716,6 +790,96 @@ impl PiccoApp {
             self.view = View::Photo;
         }
         self.scan = None;
+        self.albums_dirty = true;
+    }
+
+    /// Looks at the folders from time to time and takes in what other
+    /// programs changed there, once nothing is in the user's hands.
+    fn watch_folders(&mut self, ctx: &egui::Context) {
+        // Before the first scan is done there is nothing to compare with.
+        if self.scan.is_some() {
+            return;
+        }
+        let open = match self.source {
+            _ if self.view == View::Photo => self.current.map(|at| at.0),
+            Some(Source::Folder(i)) => Some(i),
+            _ => self.current.map(|at| at.0),
+        };
+        let open = open.and_then(|i| self.folders.get(i)).map(|f| f.path.as_path());
+        self.watch.poll(ctx, open, &self.folders, &self.rules, &self.visiting);
+        let busy = self.rename.is_some()
+            || self.confirm_trash.is_some()
+            || self.confirm_move.is_some()
+            || self.band_base.is_some()
+            || matches!(self.view, View::Slideshow(_))
+            || egui::Popup::is_any_open(ctx)
+            || ctx.input(|i| i.pointer.any_down() || i.pointer.any_released());
+        if !busy && let Some(changes) = self.watch.take() {
+            self.take_in(changes);
+        }
+    }
+
+    /// Takes in changes on disk; what is selected, open and on screen stays.
+    fn take_in(&mut self, changes: Vec<picco_core::watch::Change>) {
+        let path_of = |app: &Self, at: FileRef| app.file(at).map(|f| f.path.clone());
+        // Photos opened in the viewer give way to the next one when they go.
+        let gone: Vec<FileRef> =
+            self.current.filter(|&at| self.file(at).is_some_and(|f| !f.path.exists())).into_iter().collect();
+        let next = if gone.is_empty() { None } else { self.photo_after(&gone) };
+        let current = next.or_else(|| self.current.and_then(|at| path_of(self, at)));
+        let was: Vec<(FileRef, PathBuf)> = self
+            .folders
+            .iter()
+            .enumerate()
+            .flat_map(|(fi, folder)| folder.files.iter().enumerate().map(move |(i, f)| ((fi, i), f.path.clone())))
+            .collect();
+        let folder_of = |source: &Option<Source>, folders: &[Folder]| match source {
+            Some(Source::Folder(i)) => folders.get(*i).map(|f| f.path.clone()),
+            _ => None,
+        };
+        let (source, jump) = (folder_of(&self.source, &self.folders), folder_of(&self.ribbon_jump, &self.folders));
+
+        let touched = picco_core::watch::take_in(&mut self.folders, changes);
+
+        let now: HashMap<&Path, FileRef> = self
+            .folders
+            .iter()
+            .enumerate()
+            .flat_map(|(fi, folder)| folder.files.iter().enumerate().map(move |(i, f)| (f.path.as_path(), (fi, i))))
+            .collect();
+        let moved: HashMap<FileRef, FileRef> =
+            was.iter().filter_map(|(at, path)| Some((*at, *now.get(path.as_path())?))).collect();
+        self.current = current.and_then(|path| now.get(path.as_path()).copied());
+        self.selection = self.selection.iter().filter_map(|at| moved.get(at).copied()).collect();
+        if self.selection.is_empty() && self.view == View::Photo {
+            self.selection.extend(self.current);
+        }
+        // The same photo is not to be scrolled to again.
+        self.revealed = self.revealed.and_then(|at| moved.get(&at).copied());
+        for list in [&mut self.duplicates, &mut self.slideshow_only] {
+            *list = list.iter().filter_map(|at| moved.get(at).copied()).collect();
+        }
+        (self.hovered, self.grid_nav) = (None, None);
+        let index = |path: PathBuf| self.folders.iter().position(|f| f.path == path);
+        if let Some(path) = source {
+            self.source = match index(path) {
+                Some(i) => Some(Source::Folder(i)),
+                None => self.current.map(|at| at.0).or((!self.folders.is_empty()).then_some(0)).map(Source::Folder),
+            };
+        }
+        if let Some(path) = jump {
+            self.ribbon_jump = index(path).map(Source::Folder);
+        }
+        self.renumbered = Some(moved);
+        for path in touched.files.iter().chain(&touched.settings) {
+            self.thumbs.invalidate(path);
+        }
+        for path in &touched.files {
+            self.info.forget(path);
+            self.colors.forget(path);
+            self.file_ids.get_mut().remove(path);
+        }
+        self.viewer.forget_files(&touched.files);
         self.albums_dirty = true;
     }
 
@@ -993,17 +1157,48 @@ impl PiccoApp {
         }
     }
 
+    /// While a color is asked for, looks at the photos not looked at yet: the
+    /// ones in the source first, then the rest of the library.
+    fn look_at_colors(&mut self, ctx: &egui::Context) {
+        if self.wanted_colors().is_empty() {
+            self.colors.rest();
+            return;
+        }
+        let mut colors = std::mem::take(&mut self.colors);
+        let files = || {
+            let mut order = self.listing_in(self.source.as_ref(), None, Colors::default());
+            let first: std::collections::HashSet<FileRef> = order.iter().copied().collect();
+            let all = self.folders.iter().enumerate().flat_map(|(fi, f)| (0..f.files.len()).map(move |i| (fi, i)));
+            order.extend(all.filter(|at| !first.contains(at)));
+            order.into_iter().filter_map(|at| self.file(at)).collect()
+        };
+        colors.look_at(ctx, files, self.persist_settings);
+        self.colors = colors;
+    }
+
     /// What `source` lists, with the search, filters and sort order applied;
     /// `keep` is listed whatever the filters say.
     fn listing_of(&self, source: Option<&Source>, keep: Option<FileRef>) -> Vec<FileRef> {
+        self.listing_in(source, keep, self.wanted_colors())
+    }
+
+    /// The colors asked for next to the search and in it.
+    fn wanted_colors(&self) -> Colors {
+        let (typed, _) = crate::color_filter::from_search(&self.search.trim().to_lowercase());
+        self.colors.chosen.into_iter().fold(typed, Colors::with)
+    }
+
+    /// Like [`Self::listing_of`], with photos of all these colors.
+    fn listing_in(&self, source: Option<&Source>, keep: Option<FileRef>, colors: Colors) -> Vec<FileRef> {
         let query = self.search.trim().to_lowercase();
+        let (_, words) = crate::color_filter::from_search(&query);
         let album = match source {
             Some(Source::Album(token)) if query.is_empty() => Some(token.as_str()),
             _ => None,
         };
         if source == Some(&Source::All) && query.is_empty() {
             let folders = self.folder_order().into_iter();
-            return folders.flat_map(|fi| self.listing_of(Some(&Source::Folder(fi)), keep)).collect();
+            return folders.flat_map(|fi| self.listing_in(Some(&Source::Folder(fi)), keep, colors)).collect();
         }
         if source == Some(&Source::Duplicates) && query.is_empty() {
             return self.duplicates.iter().copied().filter(|&at| self.file(at).is_some()).collect();
@@ -1028,7 +1223,7 @@ impl PiccoApp {
             _ => Vec::new(),
         };
         let starred = self.starred_only || source == Some(&Source::Starred);
-        let query = query.as_str();
+        let words = words.as_str();
         let mut listing: Vec<FileRef> = folders
             .into_iter()
             .flat_map(|fi| {
@@ -1043,8 +1238,9 @@ impl PiccoApp {
                         && in_place
                         && (self.show_hidden || !f.meta.hidden)
                         && (!starred || f.meta.star)
-                        && (!self.videos_only || f.kind == picco_core::media::MediaKind::Video);
-                    let matches = query.is_empty() || matches_query(folder, f, query);
+                        && (!self.videos_only || f.kind == picco_core::media::MediaKind::Video)
+                        && self.colors.matches(f, colors);
+                    let matches = words.is_empty() || picco_core::photos::matches_text(folder, f, words);
                     let kept = keep == Some((fi, i)) && in_album && in_month && in_place;
                     (visible && matches || kept).then_some((fi, i))
                 })
@@ -2003,6 +2199,10 @@ impl PiccoApp {
                 ui.label(egui::RichText::new(icons::GRID).font(icons::font(14.0)).color(p.text_faint));
                 ui.add_space(4.0);
                 self.show_switch(ui, &p);
+                if self.colors.button(ui) {
+                    self.selection.clear();
+                    self.current = None;
+                }
                 // The search sits in the middle of the room left.
                 let width = ui.available_width().min(460.0);
                 ui.add_space((ui.available_width() - width) / 2.0);
@@ -2208,6 +2408,12 @@ impl PiccoApp {
             if ui.button(tr!("Keyboard Shortcuts")).on_hover_text("F1").clicked() {
                 self.show_shortcuts = true;
             }
+            if ui.button(tr!("Command Line")).on_hover_text("picco --help").clicked() {
+                self.show_commands = true;
+            }
+            if ui.button(tr!("Check for Updates")).clicked() {
+                self.updates.check_now(ui.ctx());
+            }
             if ui.button(tr!("About Picco")).clicked() {
                 self.show_about = true;
             }
@@ -2262,20 +2468,36 @@ impl PiccoApp {
         };
         let base = config::default_pictures_dir().unwrap_or_else(|| PathBuf::from("."));
         let dir = base.join("Picco Exports").join(name.unwrap_or_else(|| "Export".into()));
-        self.export = Some(ExportDialog { dir: dir.display().to_string(), size: 0, custom: 1200, quality: 85 });
+        self.export = Some(ExportDialog {
+            dir: dir.display().to_string(),
+            whole: self.targets().is_empty(),
+            options: self.export_options.clone(),
+        });
     }
 
     fn start_export(&mut self, ctx: &egui::Context, dialog: &ExportDialog) {
-        let files: Vec<MediaFile> = self.targets().into_iter().filter_map(|at| self.file(at).cloned()).collect();
+        // In the order they are shown: the numbers go by it.
+        let mut chosen = self.listing();
+        if !dialog.whole {
+            let targets = self.targets();
+            chosen.retain(|at| targets.contains(at));
+            chosen.extend(targets.into_iter().filter(|at| !chosen.contains(at)).collect::<Vec<_>>());
+        }
+        let files: Vec<MediaFile> = chosen.into_iter().filter_map(|at| self.file(at).cloned()).collect();
+        if files.is_empty() {
+            return;
+        }
         let dir = PathBuf::from(dialog.dir.trim());
-        let options = ExportOptions { max_side: dialog.max_side(), quality: dialog.quality };
+        let options = dialog.options.clone();
+        self.export_options = options.clone();
+        self.export_count = (0, files.len());
         let (tx, rx) = channel();
         let ctx = ctx.clone();
         std::thread::spawn(move || {
             let total = files.len();
             let mut failed = 0;
             for (done, file) in files.iter().enumerate() {
-                if let Err(e) = export::export(file, &dir, options) {
+                if let Err(e) = export::export(file, &dir, &options, (done + 1, total)) {
                     failed += 1;
                     let _ = tx.send(ExportProgress::Failed(format!("{}: {e}", file.name())));
                 }
@@ -2284,7 +2506,6 @@ impl PiccoApp {
             }
         });
         self.export_job = Some(rx);
-        self.export_count = (0, self.targets().len());
     }
 
     fn poll_export(&mut self) {
@@ -3070,7 +3291,9 @@ impl PiccoApp {
             };
             if parts.iter().all(|(_, refs, missing)| refs.is_empty() && missing.is_empty()) {
                 ui.centered_and_justified(|ui| {
-                    ui.label(if self.search.trim().is_empty() {
+                    ui.label(if self.colors.progress().is_some() {
+                        tr!("Looking at the colors of the photos…")
+                    } else if self.search.trim().is_empty() {
                         tr!("Nothing to show here.")
                     } else {
                         tr!("No matches. Maybe it was a dream?")
@@ -3111,7 +3334,9 @@ impl PiccoApp {
             let home = sources.iter().position(|p| p.is_some() && *p == self.source);
             let reveal = (self.current != self.revealed).then_some(self.current).flatten();
             self.revealed = self.current;
+            let renumbered = self.renumbered.take();
             let view = GridView {
+                moved: renumbered.as_ref(),
                 sections: &sections,
                 thumb_size: self.thumb_size,
                 selection: &self.selection,
@@ -3459,7 +3684,7 @@ impl PiccoApp {
         if keys.open_editor {
             self.open_in_editor();
         }
-        if keys.export && !self.targets().is_empty() {
+        if keys.export && !self.listing().is_empty() {
             self.open_export();
         }
         // Up and down go to the photo nearest across in the row above or
@@ -3710,23 +3935,9 @@ impl PiccoApp {
             let mut open = true;
             let mut go = false;
             let mut browse = false;
-            let count = self.targets().len();
-            dialog_window(ctx, tr!("Export to Folder")).open(&mut open).show_dialog(ctx, |ui| {
-                ui.label(tr!("Folder:"));
-                ui.horizontal(|ui| {
-                    ui.add(egui::TextEdit::singleline(&mut dialog.dir).desired_width(300.0));
-                    browse = ui.button(tr!("Browse…")).clicked();
-                });
-                ui.label(tr!("Image size:"));
-                for (i, (label, _)) in EXPORT_SIZES.iter().enumerate() {
-                    ui.radio_value(&mut dialog.size, i, crate::i18n::tr(label));
-                }
-                if EXPORT_SIZES[dialog.size].1 == Some(0) {
-                    ui.add(egui::Slider::new(&mut dialog.custom, 100..=6000).text(tr!("longest side, px")));
-                }
-                ui.add(egui::Slider::new(&mut dialog.quality, 40..=100).text(tr!("JPEG quality")));
-                ui.label(egui::RichText::new(tr!("Edits are applied; the originals stay untouched.")).weak());
-                go = ui.button(tr!("Export {pictures}", pictures = plural(count, "picture"))).clicked();
+            let counts = (self.targets().len(), self.listing().len());
+            dialog_window(ctx, tr!("Export to Folder")).open(&mut open).resizable(false).show_dialog(ctx, |ui| {
+                go = dialog.ui(ui, &mut browse, counts);
             });
             if let Some(dir) = self.picked_export_dir.take() {
                 dialog.dir = dir.display().to_string();
@@ -3909,6 +4120,24 @@ impl PiccoApp {
             }
         }
 
+        // Not over Folder Manager, which has its own copy of the lists.
+        if self.folder_manager.is_none()
+            && let Some(mut asked) = self.full_paths.take()
+        {
+            let answer = dialog_window(ctx, tr!("Full Paths for Folders"))
+                .resizable(false)
+                .show_dialog(ctx, |ui| asked.ui(ui, &self.rules))
+                .and_then(|shown| shown.inner.flatten());
+            match answer {
+                Some(true) => {
+                    let rules = asked.apply(&self.rules);
+                    self.set_rules(ctx, rules);
+                }
+                Some(false) => {}
+                None if ctx.input(|i| i.key_pressed(egui::Key::Escape)) => {}
+                None => self.full_paths = Some(asked),
+            }
+        }
         if let Some(manager) = &mut self.folder_manager {
             match manager.show(ctx) {
                 Some(FolderManagerAction::Apply(rules)) => {
@@ -3926,6 +4155,7 @@ impl PiccoApp {
         if self.show_options {
             let mut open = true;
             dialog_window(ctx, tr!("Options")).open(&mut open).show_dialog(ctx, |ui| {
+                let backdrop = self.viewer.backdrop;
                 let was = (self.theme, self.accent, self.animations, self.language.clone(), self.ask_before_trash);
                 ui.heading(tr!("Look"));
                 ui.horizontal(|ui| {
@@ -3937,7 +4167,16 @@ impl PiccoApp {
                         self.apply_theme(ctx);
                     }
                 });
-                ui.label(egui::RichText::new(tr!("Photos keep their dark backdrop either way.")).weak());
+                ui.horizontal(|ui| {
+                    ui.label(tr!("Behind a full-screen photo"));
+                    let name = |backdrop: Backdrop| crate::i18n::tr(backdrop.label());
+                    let chosen = &mut self.viewer.backdrop;
+                    egui::ComboBox::from_id_salt("backdrop").selected_text(name(*chosen)).show_ui(ui, |ui| {
+                        for backdrop in Backdrop::ALL {
+                            ui.selectable_value(chosen, backdrop, name(backdrop));
+                        }
+                    });
+                });
                 ui.horizontal(|ui| {
                     ui.label(tr!("Accent color"));
                     if crate::theme::accent_picker(ui, &mut self.accent) {
@@ -3971,8 +4210,22 @@ impl PiccoApp {
                 ui.separator();
                 ui.heading(tr!("Files"));
                 ui.checkbox(&mut self.ask_before_trash, tr!("Ask before moving photos to the trash"));
+                ui.separator();
+                ui.heading(tr!("Updates"));
+                let check_updates = self.updates.enabled;
+                ui.checkbox(&mut self.updates.enabled, tr!("Check for new versions once a day")).on_hover_text(tr!(
+                    "Picco asks GitHub for the number of the newest version and tells it nothing about you or your photos"
+                ));
+                ui.horizontal(|ui| {
+                    if ui.add_enabled(!self.updates.checking(), egui::Button::new(tr!("Check Now"))).clicked() {
+                        self.updates.check_now(ctx);
+                    }
+                });
                 // Settings keep at once; the status says so (in the new language).
-                if (self.theme, self.accent, self.animations, self.language.clone(), self.ask_before_trash) != was {
+                if (self.theme, self.accent, self.animations, self.language.clone(), self.ask_before_trash) != was
+                    || self.viewer.backdrop != backdrop
+                    || self.updates.enabled != check_updates
+                {
                     const SAID: [&str; 3] = [
                         tr_mark!("Settings saved and written down. All in order!"),
                         tr_mark!("Noted. Picco won't forget."),
@@ -4005,8 +4258,34 @@ impl PiccoApp {
                     };
                     ui.label(text);
                 }
+                ui.separator();
+                ui.heading(tr!("Format plugins"));
+                ui.horizontal(|ui| {
+                    let count = picco_core::plugins::all().len();
+                    if ui.button(tr!("Set Up Programs…")).clicked() {
+                        self.plugins = Some(crate::plugins_view::PluginsDialog::open());
+                    }
+                    if count > 0 {
+                        ui.label(trn!("{n} program", "{n} programs", count));
+                    }
+                });
             });
-            self.show_options = open && !ctx.input(|i| i.key_pressed(egui::Key::Escape));
+            // Esc closes the window on top first.
+            self.show_options = open && (self.plugins.is_some() || !ctx.input(|i| i.key_pressed(egui::Key::Escape)));
+        }
+
+        if let Some(mut dialog) = self.plugins.take() {
+            let (mut open, mut done) = (true, false);
+            dialog_window(ctx, tr!("Format Plugins")).open(&mut open).resizable(false).show_dialog(ctx, |ui| {
+                dialog.ui(ui);
+                ui.separator();
+                done = ui.button(tr!("Done")).clicked();
+            });
+            if open && !done && !ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+                self.plugins = Some(dialog);
+            } else if let Some(plugins) = dialog.changed() {
+                self.use_plugins(ctx, plugins);
+            }
         }
 
         if ctx.input(|i| i.key_pressed(egui::Key::F1)) {
@@ -4032,6 +4311,32 @@ impl PiccoApp {
                 });
             });
             self.show_shortcuts = open && !ctx.input(|i| i.key_pressed(egui::Key::Escape));
+        }
+
+        if self.show_commands {
+            let mut open = true;
+            dialog_window(ctx, tr!("Command Line")).open(&mut open).show_dialog(ctx, |ui| {
+                egui::ScrollArea::vertical().max_height(480.0).show(ui, |ui| {
+                    ui.set_min_width(640.0);
+                    for (group, commands) in crate::cli::COMMANDS {
+                        ui.heading(crate::i18n::tr(group));
+                        egui::Grid::new(*group).num_columns(2).striped(true).show(ui, |ui| {
+                            for (command, what) in *commands {
+                                ui.monospace(crate::i18n::tr(command));
+                                ui.label(crate::i18n::tr(what));
+                                ui.end_row();
+                            }
+                        });
+                        ui.add_space(8.0);
+                    }
+                });
+            });
+            self.show_commands = open && !ctx.input(|i| i.key_pressed(egui::Key::Escape));
+        }
+
+        // One question at a time.
+        if self.full_paths.is_none() {
+            self.updates.dialog(ctx);
         }
 
         if self.show_about {
@@ -4191,48 +4496,19 @@ enum FolderPurpose {
     ExportTo,
 }
 
-struct ExportDialog {
-    dir: String,
-    /// Index into [`EXPORT_SIZES`].
-    size: usize,
-    custom: u32,
-    quality: u8,
-}
-
-const EXPORT_SIZES: [(&str, Option<u32>); 6] = [
-    (tr_mark!("Original size"), None),
-    (tr_mark!("800 pixels"), Some(800)),
-    (tr_mark!("1024 pixels"), Some(1024)),
-    (tr_mark!("1600 pixels"), Some(1600)),
-    (tr_mark!("2048 pixels"), Some(2048)),
-    (tr_mark!("Custom"), Some(0)),
-];
-
-impl ExportDialog {
-    fn max_side(&self) -> Option<u32> {
-        match EXPORT_SIZES[self.size].1 {
-            Some(0) => Some(self.custom.max(16)),
-            other => other,
-        }
-    }
-}
-
 enum ExportProgress {
     Done { done: usize, total: usize, failed: usize, dir: PathBuf },
     Failed(String),
 }
 
-/// Search matches file and folder names, captions and keywords.
-fn matches_query(folder: &Folder, file: &MediaFile, query: &str) -> bool {
-    file.name().to_lowercase().contains(query)
-        || folder.name.to_lowercase().contains(query)
-        || file.meta.caption.as_ref().is_some_and(|c| c.to_lowercase().contains(query))
-        || file.meta.keywords.iter().any(|k| k.to_lowercase().contains(query))
-}
-
 /// Read-only probes and shortcuts for UI tests.
 #[cfg(test)]
 impl PiccoApp {
+    /// Looks at the folders now rather than in a while.
+    pub fn look_at_folders(&mut self) {
+        self.watch.hurry();
+    }
+
     pub fn folder_count(&self) -> usize {
         self.folders.len()
     }
@@ -4347,6 +4623,14 @@ impl PiccoApp {
 
     pub fn showing_original(&self) -> (bool, bool) {
         self.viewer.showing_original()
+    }
+
+    pub fn comparing(&self) -> Option<f32> {
+        self.viewer.comparing()
+    }
+
+    pub fn backdrop(&self) -> Backdrop {
+        self.viewer.backdrop
     }
 
     pub fn is_full_screen(&self) -> bool {
@@ -4475,6 +4759,11 @@ impl PiccoApp {
         self.reverse
     }
 
+    /// Whether the colors of all photos were looked at.
+    pub fn colors_known(&self) -> bool {
+        self.colors.progress().is_none()
+    }
+
     pub fn set_search(&mut self, text: &str) {
         self.search = text.to_owned();
     }
@@ -4549,6 +4838,19 @@ impl PiccoApp {
 
     pub fn status_text(&self) -> &str {
         self.toasts.last()
+    }
+
+    pub fn updates(&mut self) -> &mut crate::updates::Updates {
+        &mut self.updates
+    }
+
+    pub fn star_all(&mut self) {
+        let all = self.listing();
+        self.edit_files(&all, |meta| meta.star = true);
+    }
+
+    pub fn watched(&self) -> &[PathBuf] {
+        &self.rules.watched
     }
 
     pub fn watched_count(&self) -> usize {
@@ -4669,7 +4971,9 @@ const SHORTCUTS: &[(&str, &[(&str, &str)])] = &[
             (tr_mark!("Ctrl+wheel, pinch"), tr_mark!("Zoom")),
             (tr_mark!("Double-click, Esc"), tr_mark!("Back to the library")),
             ("F, F11", tr_mark!("Full screen")),
+            ("B", tr_mark!("Backdrop in full screen: black, white, the photo's average color")),
             ("Ctrl+Z / Ctrl+Y", tr_mark!("Undo / redo an edit")),
+            ("\\", tr_mark!("Compare with the original")),
             (tr_mark!("\\ (hold)"), tr_mark!("Show the original")),
         ],
     ),
@@ -4688,7 +4992,7 @@ const SHORTCUTS: &[(&str, &[(&str, &str)])] = &[
 ];
 
 /// "1 photo", "5 photos" in the language in use.
-fn plural(count: usize, noun: &str) -> String {
+pub fn plural(count: usize, noun: &str) -> String {
     match noun {
         "photo" => trn!("{n} photo", "{n} photos", count),
         "video" => trn!("{n} video", "{n} videos", count),
@@ -4754,9 +5058,12 @@ impl PiccoApp {
 impl eframe::App for PiccoApp {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll_scan();
+        self.watch_folders(ctx);
+        self.look_at_colors(ctx);
         self.take_asked(ctx);
         self.poll_export();
         self.poll_duplicates();
+        self.updates.poll(&mut self.toasts);
         self.poll_folder_picker(ctx);
         self.poll_movie();
         self.thumbs.poll(ctx);
@@ -4783,6 +5090,10 @@ impl eframe::App for PiccoApp {
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
             let found = self.scan_found.load(std::sync::atomic::Ordering::Relaxed);
             tr!("{status}  ({n} found so far)", status = self.scan_note, n = found)
+        });
+        let busy = busy.or_else(|| {
+            let (done, total) = self.colors.progress()?;
+            Some(tr!("Looking at the colors of the photos… {done} of {total}", done = done, total = total))
         });
         self.toasts.show(ui.ctx(), ui.ctx().content_rect(), self.selection_bar_rect, busy.as_deref());
     }

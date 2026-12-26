@@ -3,10 +3,11 @@
 //! spelt out, the rest shown as numbers, text or hex.
 
 use crate::exif::{Tiff, Value, exposure, hex, lens, plain, trim_number};
+use crate::maker_deep;
 use std::collections::BTreeMap;
 
 /// Named fields read out of a list of numbers.
-type Fields = Vec<(&'static str, String)>;
+pub(crate) type Fields = Vec<(&'static str, String)>;
 
 /// The `length` bytes of maker's notes at `at` in the TIFF block: what they
 /// are ("Canon, 17 entries") and their entries, named and readable. Most
@@ -22,6 +23,7 @@ pub(crate) fn read(
 ) -> Option<(String, Vec<(String, String)>)> {
     let note = tiff.get(at..at + length)?;
     let maker = make.split_whitespace().next().unwrap_or("Maker").to_owned();
+    let kind = kind(note, &maker);
     // Where the directory is, and what its offsets count from.
     let (data, little, ifd) = if note.starts_with(b"Nikon\0\x02") {
         // An embedded TIFF block of its own, after 10 bytes.
@@ -39,8 +41,29 @@ pub(crate) fn read(
     } else if note.starts_with(b"QVC\0") {
         // Casio's newer notes.
         (tiff, little, at + 6)
-    } else if note.starts_with(b"Panasonic\0") || note.starts_with(b"SONY DSC ") || note.starts_with(b"SONY CAM ") {
+    } else if [&b"Panasonic\0"[..], b"SONY DSC ", b"SONY CAM ", b"SONY MOBILE", b"\0\0SONY PIC\0", b"VHAB     \0"]
+        .iter()
+        .any(|head| note.starts_with(head))
+    {
         (tiff, little, at + 12)
+    } else if note.starts_with(b"LEICA CAMERA AG\0") {
+        (tiff, little, at + 18)
+    } else if note.starts_with(b"LEICA\0\0\0") && make.starts_with("Leica") {
+        // The M8: offsets count from after the header.
+        (note.get(8..)?, little, 0)
+    } else if note.starts_with(b"LEICA0")
+        || matches!(note, [b'L', b'E', b'I', b'C', b'A', 0, 1 | 4..=7 | 0x10 | 0x1a, 0, ..])
+    {
+        (note, little, 8)
+    } else if note.starts_with(b"LEICA") {
+        (tiff, little, at + 8)
+    } else if note.starts_with(b"AOC\0") {
+        (tiff, little, at + 6)
+    } else if note.starts_with(b"PENTAX \0") {
+        (note, note.get(8..10)? == b"II", 10)
+    } else if kind == "SAMSUNG" {
+        // Offsets count from the notes' start.
+        (note, little, 0)
     } else if note.starts_with(b"Nikon\0\x01") || note.starts_with(b"OLYMP\0") || note.starts_with(b"EPSON\0") {
         (tiff, little, at + 8)
     } else {
@@ -74,12 +97,31 @@ pub(crate) fn read(
     reader.read_ifd(ifd, &mut tags, &mut Vec::new());
     let mut rows: Vec<(String, String)> = tags
         .iter()
+        // Panasonic leaves room for names nobody gave.
+        .filter(|(tag, value)| {
+            // Sony's compacts and mirrorless cameras write these without
+            // meaning them.
+            let idle = match **tag {
+                0x201b => model.starts_with("DSC-"),
+                0x201e => model.starts_with("ILCE-"),
+                // Said better in another entry.
+                0xb04e => tags.get(&0xb042).and_then(|v| v.number(0)).is_some_and(|v| v != 0.0 && v != 65535.0),
+                0xb04f => tags.contains_key(&0xb025),
+                _ => false,
+            };
+            if kind == "SONY" && idle {
+                return false;
+            }
+            !matches!(value, Value::Bytes(b) if kind == "PANASONIC" && b.len() > 4 && b.iter().all(|&b| b == 0))
+        })
         .filter_map(|(&tag, value)| {
             let name = maker_tag_name(&maker, tag)
-                .or_else(|| known(&maker, 0, tag).map(|t| t.name))
+                .or_else(|| (kind == "PENTAX").then(|| maker_deep::pentax_name(tag)).flatten())
+                .or_else(|| known(kind, tag).map(|t| t.name))
                 .map_or_else(|| format!("Tag 0x{tag:04X}"), str::to_owned);
-            let text = maker_value(&maker, tag, value, little)
-                .or_else(|| meaning(&maker, 0, tag, value))
+            let text = maker_value(&maker, kind, tag, value, little)
+                .or_else(|| (kind == "PENTAX").then(|| maker_deep::pentax_value(tag, value, model)).flatten())
+                .or_else(|| meaning(kind, tag, value))
                 .or_else(|| maker_plain(value))?;
             let text = text.trim().to_owned();
             (!text.is_empty()).then(|| (format!("{maker} {name}"), text))
@@ -110,11 +152,18 @@ pub(crate) fn read(
     }
     // Lists of numbers (Canon's settings and shot info) spelt out, each under
     // its list.
-    let (spelt, sound) = spell(&maker, model, &tags);
+    let (mut spelt, sound) = spell(&maker, model, &tags);
+    if sound {
+        spelt.extend(deeper(&maker, model, &tags, little));
+    }
     for (tag, spelt) in spelt {
-        let raw = maker_tag_name(&maker, tag).map(|name| format!("{maker} {name}"));
+        let raw = maker_tag_name(&maker, tag).or_else(|| known(kind, tag).map(|t| t.name));
+        let raw = raw.map(|name| format!("{maker} {name}"));
         let under = rows.iter().position(|(name, _)| Some(name) == raw.as_ref()).map_or(rows.len(), |i| i + 1);
-        rows.splice(under..under, spelt.into_iter().map(|(name, v)| (format!("{maker} {name}"), v)));
+        let spelt: Vec<_> = spelt.into_iter().map(|(name, v)| (format!("{maker} {name}"), v)).collect();
+        // What the notes say elsewhere is not said twice.
+        let new: Vec<_> = spelt.into_iter().filter(|(name, _)| !rows.iter().any(|(n, _)| n == name)).collect();
+        rows.splice(under..under, new);
     }
     let mut summary = format!("{maker}, {count} entries");
     if !sound {
@@ -123,6 +172,51 @@ pub(crate) fn read(
         summary += "; their offsets point to the wrong place, as after an editor rewrote the file";
     }
     Some((summary, rows))
+}
+
+/// Whose tables the notes go by: the maker's, or one of its layouts.
+fn kind(note: &[u8], maker: &str) -> &'static str {
+    match key(maker).as_str() {
+        "PENTAX" | "ASAHI" | "RICOH" if note.starts_with(b"AOC\0") || note.starts_with(b"PENTAX \0") => "PENTAX",
+        "PENTAX" | "ASAHI" => "PENTAX OPTIO",
+        // The compacts Panasonic makes for Leica.
+        "LEICA" if note.starts_with(b"LEICA CAMERA AG\0") || maker == "LEICA" => "PANASONIC",
+        "LEICA" if matches!(note.get(6..8), Some([1 | 4..=0x0a | 0x10 | 0x1a, 0])) => "LEICA 5",
+        "LEICA" => "LEICA",
+        "PANASONIC" => "PANASONIC",
+        "SAMSUNG" => "SAMSUNG",
+        "SONY" => "SONY",
+        "CANON" => "CANON",
+        "NIKON" => "NIKON",
+        "OLYMPUS" => "OLYMPUS",
+        "FUJIFILM" => "FUJIFILM",
+        "CASIO" => "CASIO",
+        "APPLE" => "APPLE",
+        "DJI" => "DJI",
+        _ => "",
+    }
+}
+
+/// Blocks laid out by model, and enciphered ones, by the tag they are in.
+fn deeper(maker: &str, model: &str, tags: &BTreeMap<u32, Value>, little: bool) -> Vec<(u32, Fields)> {
+    let list = |tag: u32| match tags.get(&tag) {
+        Some(Value::Numbers(n)) => n.as_slice(),
+        _ => &[],
+    };
+    let value = |tag: u32, read: &dyn Fn(&Value) -> Fields| tags.get(&tag).map_or_else(Vec::new, read);
+    match key(maker).as_str() {
+        "CANON" => vec![
+            (0x000d, value(0x000d, &|v| maker_deep::canon_camera_info(v, model, little))),
+            (0x000f, maker_deep::canon_custom(list(0x000f), model)),
+            (0x0026, maker_deep::canon_af_info(list(0x0026), model)),
+            (0x0099, value(0x0099, &|v| maker_deep::canon_custom_2(v, model))),
+        ],
+        "NIKON" => {
+            vec![(0x0091, maker_deep::nikon_shot_info(tags, model)), (0x0098, maker_deep::nikon_lens_data(tags, model))]
+        }
+        "SONY" => vec![(0x9050, value(0x9050, &|v| maker_deep::sony_shutter(v, model)))],
+        _ => Vec::new(),
+    }
 }
 
 /// Where the value of entry `tag` of the directory at `ifd` is: the offset
@@ -312,20 +406,25 @@ fn key(maker: &str) -> String {
     maker.trim_end_matches([',', '.']).to_ascii_uppercase()
 }
 
-/// The tables' entry for `tag` in the maker's main directory (`list` 0) or
-/// in its list `list`.
-fn known(maker: &str, list: u16, tag: u32) -> Option<&'static crate::maker_tags::Tag> {
-    crate::maker_tags::table(&key(maker), list)?.iter().find(|t| u32::from(t.tag) == tag)
+/// Every table's entry for `tag` in the main directory of `kind`.
+fn entries(kind: &str, tag: u32) -> impl Iterator<Item = &'static crate::maker_tags::Tag> {
+    [crate::maker_tags::table(kind, 0), crate::maker_tags_more::table(kind)]
+        .into_iter()
+        .flatten()
+        .filter_map(move |table| table.iter().find(|t| u32::from(t.tag) == tag))
+}
+
+fn known(kind: &str, tag: u32) -> Option<&'static crate::maker_tags::Tag> {
+    entries(kind, tag).next()
 }
 
 /// What a single value means, as the tables have it.
-fn meaning(maker: &str, list: u16, tag: u32, value: &Value) -> Option<String> {
+fn meaning(kind: &str, tag: u32, value: &Value) -> Option<String> {
     if value.count() != 1 {
         return None;
     }
     let number = value.number(0)? as i64;
-    let entry = known(maker, list, tag)?;
-    entry.values.iter().find(|(n, _)| *n == number).map(|(_, m)| (*m).to_owned())
+    entries(kind, tag).flat_map(|entry| entry.values).find(|(n, _)| *n == number).map(|(_, m)| (*m).to_owned())
 }
 
 /// Canon's way of writing EV: in 1/32 steps, with 1/3 and 2/3 stops coded
@@ -668,7 +767,7 @@ fn canon_footer(note: &[u8], make: &str) -> Option<usize> {
 }
 
 /// Entries of the maker's notes that read better spelt out.
-fn maker_value(maker: &str, tag: u32, value: &Value, little: bool) -> Option<String> {
+fn maker_value(maker: &str, kind: &str, tag: u32, value: &Value, little: bool) -> Option<String> {
     let first = value.number(0)? as u32;
     let one = value.count() == 1;
     let pick = |names: &[(u32, &str)]| {
@@ -703,12 +802,28 @@ fn maker_value(maker: &str, tag: u32, value: &Value, little: bool) -> Option<Str
             (0xffff, "Auto"),
         ]),
         ("NIKON", 0x0084) => lens(value),
-        // The camera's clock when it was switched on: big-endian year, then
-        // month, day, hours, minutes, seconds.
+        // Written as a, b, c: a·b/c.
+        ("NIKON", 0x008b) => match value {
+            Value::Bytes(b) if b.len() == 4 && b[2] != 0 => {
+                Some(format!("{:.2}", b[0] as f64 * b[1] as f64 / b[2] as f64))
+            }
+            _ => None,
+        },
+        ("NIKON", 0x0083) if one => {
+            let kinds = [(1, "MF"), (2, "D"), (4, "G"), (8, "VR"), (16, "1"), (32, "FT-1"), (64, "E"), (128, "AF-P")];
+            let has: Vec<&str> = kinds
+                .iter()
+                .filter(|(bit, _)| first & bit != 0 && !(first & 6 == 6 && *bit == 2))
+                .map(|k| k.1)
+                .collect();
+            Some(if has.is_empty() { "AF".to_owned() } else { has.join(" ") })
+        }
+        // The camera's clock when it was switched on: year, in the notes'
+        // byte order, then month, day, hours, minutes, seconds.
         ("NIKON", 0x00b6) => match value {
             Value::Bytes(b) if b.len() >= 7 => Some(format!(
                 "{:04}:{:02}:{:02} {:02}:{:02}:{:02}",
-                u16::from_be_bytes([b[0], b[1]]),
+                if little { u16::from_le_bytes([b[0], b[1]]) } else { u16::from_be_bytes([b[0], b[1]]) },
                 b[2],
                 b[3],
                 b[4],
@@ -797,9 +912,92 @@ fn maker_value(maker: &str, tag: u32, value: &Value, little: bool) -> Option<Str
             (768, "Manual"),
         ]),
         ("FUJIFILM", 0x1300..=0x1302) if one => pick(&[(0, "None"), (1, "Warning")]),
+        // Thirds of a stop; hundredths of a second.
+        ("PANASONIC" | "LEICA", 0x0023 | 0x0024) if one && kind == "PANASONIC" && value.number(0)?.abs() < 100.0 => {
+            value.number(0).map(|v| format!("{:+.1} EV", v / 3.0))
+        }
+        // Tilts in tenths of a degree, the camera's other settings: right
+        // where the tables are not.
+        ("PANASONIC" | "LEICA", 0x0090 | 0x0091) if one && kind == "PANASONIC" => {
+            let tenths = first as u16 as i16 as f64 / 10.0;
+            Some(format!("{:.1}°", if tag == 0x0091 { -tenths } else { tenths }))
+        }
+        ("PANASONIC" | "LEICA", 0x008c..=0x008e) if one && kind == "PANASONIC" => {
+            Some((first as u16 as i16).to_string())
+        }
+        ("PANASONIC" | "LEICA", 0x0036 | 0x003c) if one && kind == "PANASONIC" && first == 0xffff => {
+            Some("n/a".to_owned())
+        }
+        ("PANASONIC" | "LEICA", 0x003c) if one && kind == "PANASONIC" && first == 0xfffe => {
+            Some("Intelligent ISO".to_owned())
+        }
+        ("PANASONIC" | "LEICA", 0x0042) if one && kind == "PANASONIC" => pick(&[
+            (0, "n/a"),
+            (1, "Standard (color)"),
+            (2, "Dynamic (color)"),
+            (3, "Nature (color)"),
+            (4, "Smooth (color)"),
+            (5, "Standard (B&W)"),
+            (6, "Dynamic (B&W)"),
+            (7, "Smooth (B&W)"),
+            (10, "Nostalgic"),
+            (11, "Vibrant"),
+        ]),
+        ("PANASONIC" | "LEICA", 0x000f) if kind == "PANASONIC" => match value {
+            Value::Bytes(b) => Some(
+                match b[..] {
+                    [0, 1] => "9-area",
+                    [0, 16] => "3-area (high speed)",
+                    [0, 23] => "23-area",
+                    [0, 49] => "49-area",
+                    [0, 225] => "225-area",
+                    [1, 0] => "Spot focusing",
+                    [1, 1] => "5-area",
+                    [16, 0] => "1-area",
+                    [16, 16] => "1-area (high speed)",
+                    [32, 0] => "Tracking",
+                    [64, 0] => "Face detect",
+                    _ => return None,
+                }
+                .to_owned(),
+            ),
+            _ => None,
+        },
+        ("SAMSUNG", 0xa01a) if one => value.number(0).map(|v| format!("{} mm", trim_number(v / 10.0))),
+        ("SONY", 0xb000) => match value {
+            Value::Bytes(b) => match b[..] {
+                [0, 0, 0, 2] => Some("JPEG".to_owned()),
+                [1, 0, 0, 0] => Some("SR2".to_owned()),
+                [2, 0, 0, 0] => Some("ARW 1.0".to_owned()),
+                [3, 0, 0, 0] => Some("ARW 2.0".to_owned()),
+                [3, minor, 0, 0] => Some(format!("ARW 2.{minor}")),
+                [3, minor, patch, 0] => Some(format!("ARW 2.{minor}.{patch}")),
+                [major @ 4..=255, minor, patch, 0] => Some(format!("ARW {major}.{minor}.{patch}")),
+                _ => None,
+            },
+            _ => None,
+        },
+        // Height before width.
+        ("SONY", 0xb02b | 0xb02c) if value.count() == 2 => Some(format!("{} × {}", value.number(1)?, first)),
+        ("SONY", 0xb025) if one && first == 3 => Some("Auto".to_owned()),
+        ("SONY", 0xb044) if one && first == 1 => Some("Auto".to_owned()),
+        ("PANASONIC", 0x0029) if one => value.number(0).map(|v| format!("{} s", trim_number(v / 100.0))),
+        ("SONY", 0x0104) if one => value.number(0).filter(|v| v.abs() < 20.0).map(|v| format!("{v:+.1} EV")),
+        ("SONY", 0xb02a) => match value {
+            Value::Bytes(b) => maker_deep::sony_lens(b),
+            _ => None,
+        },
+        ("SONY", 0xb021) if one && matches!(first, 0 | 0xffff_ffff) => Some("Auto".to_owned()),
+        ("SONY", 0xb021) if one => Some(format!("{first} K")),
         ("APPLE", 0x000a) if one => pick(&[(2, "Live photo"), (3, "HDR image"), (4, "Original image")]),
         _ => None,
     }
+}
+
+/// UTF-8 text padded with zeros.
+fn utf8(b: &[u8]) -> Option<&str> {
+    let end = b.iter().rposition(|&c| c != 0)? + 1;
+    std::str::from_utf8(&b[..end]).ok().filter(|t| t.chars().count() > 2 && !t.chars().any(char::is_control))
 }
 
 /// Any entry of the maker's notes: text as it is, else in hex; numbers all
@@ -822,6 +1020,8 @@ fn maker_plain(value: &Value) -> Option<String> {
         {
             String::from_utf8_lossy(b).trim_end_matches('\0').to_owned()
         }
+        // The same in other alphabets.
+        Value::Bytes(b) if b.len() > 8 && !b.is_ascii() && utf8(b).is_some() => utf8(b)?.to_owned(),
         // Unreadable as text: in hex, short ones too.
         Value::Bytes(b) if !b.iter().all(|c| c.is_ascii_graphic() || *c == b' ') => hex(b),
         Value::Numbers(n) => list(n.iter().map(u32::to_string).collect()),
@@ -864,6 +1064,7 @@ fn maker_tag_name(maker: &str, tag: u32) -> Option<&'static str> {
         ("CANON", 0x00e0) => "Sensor Info",
         ("CANON", 0x4001) => "Color Data",
         ("NIKON", 0x0001) => "Maker Note Version",
+        ("SONY", 0x2021) => "AF Tracking",
         ("APPLE", 0x0001) => "Maker Note Version",
         ("APPLE", 0x0003) => "Run Time",
         ("APPLE", 0x0008) => "Acceleration Vector",
@@ -1018,11 +1219,48 @@ mod tests {
         assert!(spelt.is_empty() && !sound);
     }
 
+    /// A directory of SHORT entries, little-endian.
+    fn directory(entries: &[(u16, u16)]) -> Vec<u8> {
+        let mut out = (entries.len() as u16).to_le_bytes().to_vec();
+        for &(tag, value) in entries {
+            out.extend([tag.to_le_bytes(), 3u16.to_le_bytes(), [1, 0], [0, 0], value.to_le_bytes(), [0, 0]].concat());
+        }
+        out.extend([0; 4]);
+        out
+    }
+
+    #[test]
+    fn reads_makers_with_headers_of_their_own() {
+        let read = |head: &[u8], entries: &[(u16, u16)], make: &str, model: &str| {
+            let note = [head, &directory(entries)].concat();
+            let tiff = [b"II*\0\x08\0\0\0", &note[..]].concat();
+            let (_, rows) = read(&tiff, true, 8, note.len(), make, model).unwrap();
+            rows.into_iter().map(|(name, value)| format!("{name}: {value}")).collect::<Vec<_>>()
+        };
+        assert_eq!(
+            read(b"Panasonic\0\0\0", &[(0x1c, 1), (0x91, 100)], "Panasonic", "DMC-GF7"),
+            ["Panasonic Macro Mode: On", "Panasonic Pitch Angle: -10.0°"]
+        );
+        assert_eq!(read(b"LEICA\0\0\0", &[(0x1c, 2)], "LEICA", "D-LUX"), ["LEICA Macro Mode: Off"]);
+        assert_eq!(
+            read(b"AOC\0II", &[(0x19, 1), (0x13, 56)], "PENTAX", "K-x"),
+            ["PENTAX F Number: f/5.6", "PENTAX White Balance: Daylight"]
+        );
+        assert_eq!(read(b"PENTAX \0II", &[(0x08, 4)], "RICOH IMAGING", "K-1"), ["RICOH Quality: RAW"]);
+        assert_eq!(read(b"", &[(0xa011, 1)], "SAMSUNG", "NX1"), ["SAMSUNG Color Space: Adobe RGB"]);
+    }
+
     #[test]
     fn reads_nikon_clock_and_time_zone() {
         let power_up = Value::Bytes(vec![0x07, 0xdd, 10, 17, 11, 7, 4, 0]);
-        assert_eq!(maker_value("NIKON", 0x00b6, &power_up, false).as_deref(), Some("2013:10:17 11:07:04"));
+        assert_eq!(maker_value("NIKON", "NIKON", 0x00b6, &power_up, false).as_deref(), Some("2013:10:17 11:07:04"));
+        // The other byte order.
+        let power_up = Value::Bytes(vec![0xde, 0x07, 2, 4, 15, 28, 55, 0]);
+        assert_eq!(maker_value("NIKON", "NIKON", 0x00b6, &power_up, true).as_deref(), Some("2014:02:04 15:28:55"));
         let world = Value::Bytes(vec![0x00, 0x78, 0, 2]);
-        assert_eq!(maker_value("NIKON", 0x0024, &world, false).as_deref(), Some("UTC+02:00, no daylight saving"));
+        assert_eq!(
+            maker_value("NIKON", "NIKON", 0x0024, &world, false).as_deref(),
+            Some("UTC+02:00, no daylight saving")
+        );
     }
 }

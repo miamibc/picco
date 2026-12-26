@@ -14,7 +14,8 @@ working the other way round.
 
 Picco is small (a single file, no installer needed) and works completely
 offline: nothing is uploaded anywhere, and originals are never touched until
-you press **Save**.
+you press **Save**. The one thing it asks the internet for is the number of the
+newest version, once a day; that can be switched off.
 
 <img src="docs/screenshots/picco-1.webp#gh-dark-mode-only" width="100%" alt="The library: every folder in one continuous ribbon">
 <img src="docs/screenshots/picco-1-light.webp#gh-light-mode-only" width="100%" alt="The library: every folder in one continuous ribbon">
@@ -27,12 +28,24 @@ you press **Save**.
   town, otherwise by country, sea or continent. The place names (GeoNames,
   Natural Earth) are built into the program.
 - Stars, captions, tags, albums with your own order, search, filters for
-  starred photos and videos, duplicate finder.
+  starred photos, videos and colors, duplicate finder.
+- New photos and folders show up by themselves when other programs add them.
 - Drag and drop between folders and albums, selection with a rectangle,
   context menus, kinetic scrolling.
 
 <img src="docs/screenshots/picco-4.webp#gh-dark-mode-only" width="100%" alt="Places: photos grouped by where they were taken">
 <img src="docs/screenshots/picco-4-light.webp#gh-light-mode-only" width="100%" alt="Places: photos grouped by where they were taken">
+
+## Viewer
+
+- The photo in the middle, round Previous and Next buttons beside it, and a
+  bar floating under it: star, rotations, **Edit**, slideshow and zoom; below,
+  the caption and a filmstrip of the folder.
+- One window: when Picco is already open, a photo opened from the file manager
+  shows there.
+
+<img src="docs/screenshots/picco-6.webp#gh-dark-mode-only" width="100%" alt="The viewer: the photo, its bar and the filmstrip">
+<img src="docs/screenshots/picco-6-light.webp#gh-light-mode-only" width="100%" alt="The viewer: the photo, its bar and the filmstrip">
 
 ## Editing
 
@@ -44,16 +57,18 @@ you press **Save**.
   warmify, film grain, soft focus, glow, Lomo, Holga, HDR-ish, Polaroid, pencil
   sketch and more, each previewed on a small copy of your photo.
 - Every edit is non-destructive and stored the way Picasa stored it;
-  **Original** shows the photo before edits while the button is held.
+  **Compare** shows the original and the edited photo side by side.
 
 <img src="docs/screenshots/picco-2.webp#gh-dark-mode-only" width="100%" alt="Editing: basic fixes, tuning and effects">
 <img src="docs/screenshots/picco-2-light.webp#gh-light-mode-only" width="100%" alt="Editing: basic fixes, tuning and effects">
+<img src="docs/screenshots/picco-7.webp#gh-dark-mode-only" width="100%" alt="Effects: previews on small copies of your photo">
+<img src="docs/screenshots/picco-7-light.webp#gh-light-mode-only" width="100%" alt="Effects: previews on small copies of your photo">
 
 ## Properties for the curious
 
 Picco shows **every** metadata field: EXIF, XMP, IPTC, ICC, PNG, WebP, video
 streams, and the **camera makers' notes** of Canon, Nikon, Olympus, Fujifilm,
-Sony, Apple, DJI and others. Fields that should agree across metadata kinds
+Sony, Panasonic, Pentax, Leica, Samsung, Apple, DJI and others. Fields that should agree across metadata kinds
 but don't get a **!** mark — an easy way to tell an edited file from one
 straight out of the camera.
 
@@ -65,8 +80,8 @@ straight out of the camera.
 - **Collages**: mosaic, frame mosaic, grid, contact sheet, multiple exposure.
 - **Movies** from photos: MP4 in 720p or 1080p with smooth transitions and
   music (with FFmpeg installed).
-- **Slideshows** that play videos too, **export** with downsizing and a choice
-  of JPEG quality.
+- **Slideshows** that play videos too, **export** with a choice of size and
+  quality, a watermark and numbered file names.
 
 <img src="docs/screenshots/picco-5.webp#gh-dark-mode-only" width="100%" alt="Collage from the selected photos">
 <img src="docs/screenshots/picco-5-light.webp#gh-light-mode-only" width="100%" alt="Collage from the selected photos">
@@ -75,6 +90,13 @@ straight out of the camera.
 
 - Light and dark themes that follow the system, an accent colour to choose,
   English and Russian interface, ready for more languages.
+- [Commands for the terminal](#command-line): find, tag, star, export, collages
+  and movies without a window.
+- [AI agents](#ai-agents-mcp) such as Claude can find, view and sort your photos
+  through MCP, if you connect one.
+- Format plugins: programs of your choice, such as LibRaw or darktable, open
+  files for Picco.
+- New versions are offered in the program itself.
 - The source is open under the Apache 2.0 license.
 
 *The photos in the screenshots are from Wikimedia Commons, released into the
@@ -151,7 +173,10 @@ tests), `make testdata` (a test library in `testdata/library`, see
   with GPS, grouped by place: the nearest city, otherwise the country, sea or
   ocean, continent; works offline) and **Folders**.
   Folders given on the command line or added with
-  **File → Add Folder to Picco…** are remembered. Folder Manager shows the disk tree on the left and, for the
+  **File → Add Folder to Picco…** are remembered, by their full path. If the
+  list has short paths from an older version, Picco offers at the start to write
+  full ones: a short path depends on the folder Picco was started in, so the same
+  entry works from a terminal and finds nothing from the menu. Folder Manager shows the disk tree on the left and, for the
   selected folder, **Watch for photos** or **Leave out of Picco** on the right.
   The rule of the nearest folder wins: you can watch `~/Pictures`, leave out
   `~/Pictures/Screenshots`, and inside it turn one folder back on. The path can
@@ -200,6 +225,10 @@ tests), `make testdata` (a test library in `testdata/library`, see
   selected, the menu works on it alone; otherwise on the whole selection.
   Right click on a folder on the left: slideshow, locate on disk, copy path,
   rescan, remove from Picco.
+- Picco notices by itself what other programs do in its folders: photos copied
+  in, changed or deleted, new folders, tags and stars written to `.picasa.ini`.
+  The folder that is open is looked at every 3 seconds, the rest about once a
+  minute. **Rescan Folders** reads everything anew at once.
 - **Timeline**, **Places** and the years in them open and close with a
   click, folders of the tree with the arrow at the right. The **+** next to **Albums** makes a new
   album; the button next to **Folders**: a flat list or a tree (folders where
@@ -235,16 +264,28 @@ tests), `make testdata` (a test library in `testdata/library`, see
 - Above the photo is a line about it: name, date taken (from EXIF; for MP4 and
   MOV videos, when they were recorded; otherwise the file date), size in pixels (after a crop — the original
   one too) and file size; for a video — frame size and duration.
-- **Original** at the bottom (or the **\\** key): while the button is held, you
-  see the photo without edits — handy for comparing before and after.
+- **Compare** at the bottom puts the original beside the edited photo: the
+  original on the left of a line, the edited photo on the right, and the line
+  can be dragged. The button stays pressed in; another click on it, or
+  **Esc**, ends the comparison. While the button is held, you see just the
+  photo without edits. The **\\** key does the same: tap it to compare, hold it
+  for the original.
 - **Undo** (**Ctrl+Z**) removes the last edit, **Redo** (**Ctrl+Y** or
   **Ctrl+Shift+Z**) brings it back. After **Undo All**, Redo brings the
   edits back one by one. A new edit clears the Redo history.
 - **Home/End** — the first and the last photo. **F** or **F11** (or the full-screen button) —
   full screen: only the photo, no menu or panels; arrows, wheel and zoom work,
-  **Esc**, **F** or **F11** leaves.
+  **Esc**, **F** or **F11** leaves. Behind the photo is black; **B**, or the
+  swatches that show while the mouse moves, change it to white or to the photo's
+  average color (also in **Options**).
 - **Search** (the field at the top, **Ctrl+F**) looks through the whole
-  library: file and folder names, captions, keywords.
+  library: file and folder names, captions, keywords. `color:red` finds photos
+  with red in them, as in Picasa; the colors are red, orange, yellow, green,
+  blue, purple, pink, white, gray and black, and other words can go along:
+  `color:blue boat`.
+- **The palette** next to the search leaves only photos of the color you pick in
+  the gallery, album or whatever is shown. The first time, Picco looks at the
+  photos in the background, so they come in one by one.
 - What a command did (and what went wrong) floats up in the bottom right
   corner for a few seconds; errors stay longer. While Picco looks for photos,
   a note with a spinner there shows how many have been found so far. The
@@ -270,7 +311,8 @@ tests), `make testdata` (a test library in `testdata/library`, see
   remembers which are open and which are collapsed between runs): every EXIF
   field (internal and binary ones in hex), XMP, IPTC, the ICC profile, JPEG,
   PNG and WebP headers, video tags, and the camera maker's notes (MakerNote:
-  Canon, Nikon, Olympus, Fujifilm, Sony, Casio, Apple, DJI), read out where
+  Canon, Nikon, Olympus, Fujifilm, Sony, Panasonic, Pentax, Leica, Samsung,
+  Casio, Apple, DJI; the enciphered parts of Nikon's and Sony's too), read out where
   their meaning is known. If fields with the same meaning disagree (author,
   title, description, rights, keywords, dates, software, rating, lens — in
   EXIF, XMP, IPTC and PNG; copies of EXIF tags in XMP; the camera's settings,
@@ -312,20 +354,22 @@ and weight; on the right are **Properties** (**Alt+Enter**), full screen and
 **⋯** — export, open in an editor, show on disk, to the trash. The round **‹**
 and **›** at the sides of the photo go to the previous and the next one. Over
 the bottom of the photo floats a bar: star, rotate, **Edit**, slideshow, where
-in the folder you are, **Original** and the zoom (**Fit**, **1:1** and the
+in the folder you are, **Compare** and the zoom (**Fit**, **1:1** and the
 percent); in a narrow window only icons stay. Under it is the caption field
 (saved on Enter).
 
 The **Edit** button opens editing, a screen of its own: at the top are **←
 Back to Viewer** (**Esc** too), the file's name with how many edits it has,
-**Undo** and **Redo**; over the photo floats **Hold for Original** (the photo
-without its edits while held down, as does **\\**) with the zoom in percent; on
+**Undo** and **Redo**; over the photo floats **Compare** (the original beside
+the edited photo; held down, the original alone, as does **\\**) with the zoom in percent; on
 the right is the editing panel (its **✕** closes it, as Back to Viewer does) with three tabs:
 
 - **Basic**, tiles two in a row: Crop (a frame you draw, move and pull by its edges and
   corners; the proportions of Picasa 3 — print sizes, 4:3, 16:10, 16:9, 5:3, as
   shot, as the screen — and the last one picked stays for the next photo),
-  Straighten (level the horizon), I'm Feeling Lucky, Auto Contrast, Auto Color.
+  Straighten (level the horizon), I'm Feeling Lucky, Auto Contrast, Auto Color,
+  Red Eye (drag a frame around each eye; the file stays as it is, and Picasa does
+  not show this edit).
 - **Tuning**: the photo's levels in red, green and blue, then fill light,
   highlights, shadows and color temperature, each slider with its number, and
   **Reset Sliders**.
@@ -391,7 +435,23 @@ on the picture also pauses and plays it, and ▶ / ⏸ show when the mouse moves
 ### Files
 
 - **Export Picture to Folder…** (**Ctrl+Shift+S**) saves copies with edits into
-  the chosen folder, with downsizing and a choice of JPEG quality.
+  the chosen folder: the selected photos or the whole gallery. You choose the
+  size, the JPEG quality (*Automatic* keeps that of the original), a text
+  watermark in the corner, numbers before the file names that keep the order,
+  and what becomes of videos: copied, a photo of the first frame, or MP4 (H.264)
+  cut at the trim points. The choices are remembered.
+- **From the command line**, without a window — for scripts, such as putting a
+  gallery on a site:
+
+  ```sh
+  picco export --to site/party --max-side 1600 --videos mp4 ~/Pictures/Party
+  ```
+
+  Photos come out with all their edits; `--quality`, `--watermark`, `--numbers`
+  and `--videos copy|frame|mp4` are the choices of the dialog, `--starred` takes
+  only starred photos, `--sort date` orders them by date. Folders inside a folder
+  keep their places. `picco export --help` lists everything. In Windows' own
+  `cmd`, start it with `start /wait picco …` to wait for the end.
 - **Rename…** (**F2**), **Locate on Disk** (**Ctrl+Enter**), **Open in Editor**
   (**Ctrl+Shift+O**), **Move to Trash…** (**Delete**; the Linux, Windows and
   macOS trash; *Don't ask again* skips the question, **Tools → Options…**
@@ -400,6 +460,81 @@ on the picture also pauses and plays it, and ▶ / ⏸ show when the mouse moves
   library.
 - **Tools → Options…** — theme, animations, language, size and cleanup of the
   thumbnail cache, whether ffmpeg was found. Changes are kept at once.
+- **Updates**: once a day, at the start, Picco asks GitHub whether there is a new
+  version. **Update** downloads it, compares its checksum with the one in the
+  release, puts it in the place of the old one and offers a restart; **Not Now**
+  asks again in a week. Clear **Check for new versions once a day** there or in
+  **Tools → Options…** to switch it off; **Help → Check for Updates** asks at
+  once. It needs `curl`, which Windows, macOS and most Linux systems have. If
+  Picco may not write to its own folder, it offers the download page instead.
+- **Tools → Options… → Format plugins** — programs that open files for Picco:
+  extensions against a command. The program gets the path to the photo and
+  gives back a picture, on its standard output or in a file, so a plugin can
+  be written in any language. If LibRaw's `dcraw_emu` or `darktable-cli` is
+  installed, one button sets it up to develop RAW files in earnest instead of
+  showing the camera's own preview. In a command `{file}` stands for the photo,
+  `{out}` for a PNG file to write, `{temp}` for an empty folder. The list is kept
+  in `plugins.txt` in the settings folder:
+
+  ```text
+  cr2, nef, arw = dcraw_emu -w -Z - {file}
+  ```
+
+## Command line
+
+| Command | Action |
+| --- | --- |
+| `picco FOLDER…` | add folders to the library |
+| `picco PHOTO…` | open a photo |
+| `picco list` | find photos by name, tag, date, place, color, album or star; prints paths or JSON |
+| `picco info PHOTO…` | what is known of a photo; `--all` adds every field of its metadata |
+| `picco tag`, `star`, `caption`, `rotate` | change many photos at once; only `.picasa.ini` is written |
+| `picco export --to DIR FOLDER…` | write photos with their edits into a folder |
+| `picco collage --to FILE FOLDER…` | put photos on one page |
+| `picco movie --to FILE.mp4 FOLDER…` | make a film of photos (needs ffmpeg) |
+| `picco duplicates` | find files that are the same; nothing is deleted |
+| `picco folders` | show, `--add` and `--remove` the folders of the library |
+| `picco mcp` | let an AI agent work with the library, see below |
+| `picco -h`, `--help`, `picco help` | help; each command has its own `--help` |
+| `picco -v`, `-V`, `--version` | the version |
+| `picco -- …` | names that start with a dash are files, too |
+
+An unknown option or a path that is not there is an error (exit code 2), and
+Picco does not open. The list is also in **Help → Command Line**.
+
+`list`, `duplicates` and `folders` look at the library Picco shows; `list` and
+`duplicates` take other folders, too. A Picco that is open takes in the changes
+at once. For example:
+
+```sh
+picco list --tag sea --since 2011-06 --until 2011-08     # the sea in summer 2011
+picco list --starred -0 | xargs -0 picco export --to ~/Best
+picco tag --add club --remove party ~/Pictures/Club
+picco list --json --place Tallinn | jq '.[].path'
+```
+
+## AI agents (MCP)
+
+`picco mcp` is a server of the [Model Context Protocol](https://modelcontextprotocol.io):
+an AI agent can find photos, look at them, sort them into albums and tag them for
+you. The agent's program starts it; Picco itself need not be open. For Claude Code:
+
+```sh
+claude mcp add picco -- picco mcp
+```
+
+For other programs, in their list of MCP servers (with the full path if `picco`
+is not on `PATH`):
+
+```json
+{ "mcpServers": { "picco": { "command": "picco", "args": ["mcp"] } } }
+```
+
+The agent sees only the photos in the library. It can change stars, tags,
+captions, albums, turns and what is hidden, all of it in `.picasa.ini`, and
+export copies into a new folder. It cannot change, move or delete the photos
+themselves. Picco sends nothing anywhere, but the agent does: photos and details
+it looks at go to the AI service it works with.
 
 ## Keyboard shortcuts
 
@@ -423,15 +558,17 @@ The full list is also in the program itself: **Help → Keyboard Shortcuts**
 | Photo | ← → , Home / End, Esc, S | previous and next, first / last, back, star |
 | Photo | wheel, Ctrl+wheel | previous and next, zoom |
 | Photo | Ctrl+Z / Ctrl+Y | undo / redo an edit |
+| Photo | \\ | compare with the original |
 | Photo | \\ (hold) | show the original |
 | Photo | F, F11 | full screen |
+| Full screen | B | backdrop: black, white, the photo's average color |
 
 ## Appearance and language
 
 **Tools → Options… → Look**: theme as in the system (the default), dark or
 light. "As in the system" on Linux follows the desktop settings (the XDG
-portal: GNOME, KDE and others) and changes at once, without a restart. Photos
-in the viewer and the slideshow are always on a dark background.
+portal: GNOME, KDE and others) and changes at once, without a restart. The
+slideshow is always on black; the backdrop in full screen is chosen separately.
 **Accent color** — sky (the default), amber, violet or mint — colours the
 selection, sliders and links.
 **Animations** turns the flying star, the quick spin of a photo or video being
@@ -448,7 +585,8 @@ missing, and how to report a barrier: [ACCESSIBILITY.md](ACCESSIBILITY.md).
 
 - `.picasa.ini` in every folder — stars, captions, edits (compatible with
   Picasa).
-- `.picasaoriginals/` — originals of photos saved with **Save**.
+- `.picasaoriginals/` — originals of photos saved with **Save**. **Revert** also
+  finds those Picasa 2 kept in `Originals/`.
 - `~/.config/picco/watched_folders.txt` and `excluded_folders.txt` — the
   library's folders and the ones left out of it.
 - `~/.config/picco/settings.txt` — what Picco remembers between runs: thumbnail
@@ -457,6 +595,7 @@ missing, and how to report a barrier: [ACCESSIBILITY.md](ACCESSIBILITY.md).
   sections on the left and in the properties panel are open, and the last open
   folder (`key=value` lines, can be edited by hand; written a second after a
   change and on exit).
+- `~/.config/picco/plugins.txt` — the format plugins.
 - `~/.config/picco/<token>.pal` — albums in the Picasa format: name,
   description, date and photos in album order.
 - `~/.cache/picco/thumbs/` — the thumbnail cache, safe to delete.
@@ -466,13 +605,15 @@ missing, and how to report a barrier: [ACCESSIBILITY.md](ACCESSIBILITY.md).
 - `crates/picco-core` — everything without a UI: `.picasa.ini` (`ini`, `meta`),
   collages (`collage`), the edit stack (`filters`, `rect64`), effects
   (`adjust`, `effects`, `ops`, `render`), files (`media`, `library`, `export`,
-  `fileops`), metadata (`exif`, `exif_tags`, `maker_notes`, `maker_tags`,
+  `fileops`), metadata (`exif`, `exif_tags`, `maker_notes`, `maker_tags`, `maker_deep`,
   `xmp`, `metadata`, and `agree` for the fields that must agree), albums
-  (`album_file`), thumbnails, video and movies (`thumbnail`, `video`, `movie`),
-  settings (`config`).
+  (`album_file`), search and changes to many photos (`photos`, `colors`),
+  thumbnails, video and movies (`thumbnail`, `video`, `movie`), changes on disk
+  (`watch`), format plugins (`plugins`), new versions (`update`), settings (`config`).
 - `crates/picco` — the egui app: library (`app`, `grid`), collages
   (`collage_view`), properties and tags (`info`), viewing and editing
-  (`viewer`, `tools`), video (`player`), slideshow (`slideshow`), translations
+  (`viewer`, `tools`), video (`player`), slideshow (`slideshow`), commands and
+  the MCP server (`cli/`), translations
   (`i18n`, the texts in `po/`), windowless UI tests (`tests`, screenshots in
   `target/ui-shots/`).
 - `docs/` — project notes, release notes
@@ -512,7 +653,9 @@ specifications:
   [ISO/IEC 23008-12](https://www.iso.org/standard/83650.html).
 - The camera makers' notes (MakerNote) — entry names and value meanings from
   [ExifRead](https://github.com/ianare/exif-py)'s tables (BSD-3-Clause;
-  `crates/picco-core/src/maker_tags.rs`, `make maker-tags`), the arithmetic
+  `crates/picco-core/src/maker_tags.rs`, `make maker-tags`) and
+  [metadata-extractor](https://github.com/drewnoakes/metadata-extractor)'s
+  (Apache-2.0; `maker_tags_more.rs`), the arithmetic, layouts and ciphers
   after [ExifTool's tag tables](https://exiftool.org/TagNames/). What the notes
   say is checked against EXIF and XMP, and fields that disagree get a "!".
 
