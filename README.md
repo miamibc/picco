@@ -90,6 +90,13 @@ straight out of the camera.
 
 - Light and dark themes that follow the system, an accent colour to choose,
   English and Russian interface, ready for more languages.
+- [Commands for the terminal](#command-line): find, tag, star, export, collages
+  and movies without a window.
+- [AI agents](#ai-agents-mcp) such as Claude can find, view and sort your photos
+  through MCP, if you connect one.
+- Format plugins: programs of your choice, such as LibRaw or darktable, open
+  files for Picco.
+- New versions are offered in the program itself.
 - The source is open under the Apache 2.0 license.
 
 *The photos in the screenshots are from Wikimedia Commons, released into the
@@ -551,6 +558,7 @@ The full list is also in the program itself: **Help → Keyboard Shortcuts**
 | Photo | ← → , Home / End, Esc, S | previous and next, first / last, back, star |
 | Photo | wheel, Ctrl+wheel | previous and next, zoom |
 | Photo | Ctrl+Z / Ctrl+Y | undo / redo an edit |
+| Photo | \\ | compare with the original |
 | Photo | \\ (hold) | show the original |
 | Photo | F, F11 | full screen |
 | Full screen | B | backdrop: black, white, the photo's average color |
@@ -559,8 +567,8 @@ The full list is also in the program itself: **Help → Keyboard Shortcuts**
 
 **Tools → Options… → Look**: theme as in the system (the default), dark or
 light. "As in the system" on Linux follows the desktop settings (the XDG
-portal: GNOME, KDE and others) and changes at once, without a restart. Photos
-in the viewer and the slideshow are always on a dark background.
+portal: GNOME, KDE and others) and changes at once, without a restart. The
+slideshow is always on black; the backdrop in full screen is chosen separately.
 **Accent color** — sky (the default), amber, violet or mint — colours the
 selection, sliders and links.
 **Animations** turns the flying star, the quick spin of a photo or video being
@@ -587,6 +595,7 @@ missing, and how to report a barrier: [ACCESSIBILITY.md](ACCESSIBILITY.md).
   sections on the left and in the properties panel are open, and the last open
   folder (`key=value` lines, can be edited by hand; written a second after a
   change and on exit).
+- `~/.config/picco/plugins.txt` — the format plugins.
 - `~/.config/picco/<token>.pal` — albums in the Picasa format: name,
   description, date and photos in album order.
 - `~/.cache/picco/thumbs/` — the thumbnail cache, safe to delete.
@@ -598,11 +607,13 @@ missing, and how to report a barrier: [ACCESSIBILITY.md](ACCESSIBILITY.md).
   (`adjust`, `effects`, `ops`, `render`), files (`media`, `library`, `export`,
   `fileops`), metadata (`exif`, `exif_tags`, `maker_notes`, `maker_tags`, `maker_deep`,
   `xmp`, `metadata`, and `agree` for the fields that must agree), albums
-  (`album_file`), thumbnails, video and movies (`thumbnail`, `video`, `movie`),
-  settings (`config`).
+  (`album_file`), search and changes to many photos (`photos`, `colors`),
+  thumbnails, video and movies (`thumbnail`, `video`, `movie`), changes on disk
+  (`watch`), format plugins (`plugins`), new versions (`update`), settings (`config`).
 - `crates/picco` — the egui app: library (`app`, `grid`), collages
   (`collage_view`), properties and tags (`info`), viewing and editing
-  (`viewer`, `tools`), video (`player`), slideshow (`slideshow`), translations
+  (`viewer`, `tools`), video (`player`), slideshow (`slideshow`), commands and
+  the MCP server (`cli/`), translations
   (`i18n`, the texts in `po/`), windowless UI tests (`tests`, screenshots in
   `target/ui-shots/`).
 - `docs/` — project notes, release notes

@@ -9,7 +9,8 @@ simple to build and run.
 ## Decisions
 
 - **UI:** egui.
-- **Texts:** English only for now. A little humor is welcome, to stand apart
+- **Texts:** English in the code, translations in gettext files (Russian so far);
+  the command line is in English only. A little humor is welcome, to stand apart
   from the original. Google's strings and resources are not copied.
 - **Metadata:** we support the `.picasa.ini` files (and the old `Picasa.ini`)
   that Picasa leaves in every photo folder. The format is in

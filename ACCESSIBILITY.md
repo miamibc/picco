@@ -31,10 +31,11 @@ program, has not been audited, and is made by a small team.
   parts are probably silent or read badly: thumbnails in the grid, the photo
   itself, effect handles drawn on the photo.
 - Some things can only be done with the mouse: moving crop and effect handles
-  on the photo, changing the order of photos in an album.
+  on the photo, framing red eyes, moving the line of **Compare** (holding **\** shows the
+  whole original), changing the order of photos in an album.
 - There is no high-contrast theme of its own, and the system's high-contrast
   setting is not followed.
-- Photos in the viewer and the slideshow are always on a dark background.
+- The slideshow is always on a black background.
 
 ## Reporting a barrier
 
