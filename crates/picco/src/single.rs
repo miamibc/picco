@@ -44,7 +44,15 @@ pub fn start() -> Start {
     let Ok(lock) = File::options().create(true).write(true).truncate(false).open(dir.join("instance.lock")) else {
         return Start::Alone;
     };
-    match lock.try_lock() {
+    // After an update the old Picco may still be on its way out.
+    let patience = std::env::var_os(crate::updates::RESTARTED).map_or(Duration::ZERO, |_| Duration::from_secs(10));
+    let deadline = Instant::now() + patience;
+    let mut locked = lock.try_lock();
+    while matches!(locked, Err(fs::TryLockError::WouldBlock)) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+        locked = lock.try_lock();
+    }
+    match locked {
         Ok(()) => Start::First(First { lock, inbox }),
         Err(fs::TryLockError::WouldBlock) => Start::Second(inbox),
         Err(_) => Start::Alone,

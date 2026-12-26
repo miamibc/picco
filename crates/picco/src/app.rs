@@ -199,6 +199,7 @@ pub struct PiccoApp {
     folder_manager: Option<FolderManager>,
     /// The question about short paths in the folder lists.
     full_paths: Option<crate::full_paths::FullPaths>,
+    updates: crate::updates::Updates,
     movie: Option<MovieDialog>,
     movie_job: Option<Receiver<MovieProgress>>,
     /// Photos prepared so far, and in all; ffmpeg runs once all are.
@@ -329,6 +330,7 @@ impl PiccoApp {
             duplicate_job: None,
             folder_manager: None,
             full_paths: None,
+            updates: Default::default(),
             movie: None,
             movie_job: None,
             movie_frames: (0, 0),
@@ -372,6 +374,7 @@ impl PiccoApp {
             }
             app.saved_settings = config::load_settings();
             app.apply_settings(&app.saved_settings.clone());
+            app.updates.check_when_due(ctx);
         }
         if persist_settings {
             app.system_theme = crate::system_theme::watch(ctx);
@@ -566,6 +569,7 @@ impl PiccoApp {
         set("language", self.language.clone().unwrap_or_else(|| "auto".into()));
         set("animations", self.animations.to_string());
         crate::export_view::settings(&self.export_options, &mut set);
+        self.updates.settings(&mut set);
         set("ask_before_trash", self.ask_before_trash.to_string());
         set("slide_seconds", self.slide_seconds.to_string());
         let (zoom_mode, zoom) = self.viewer.zoom_setting();
@@ -648,6 +652,7 @@ impl PiccoApp {
         self.language = get("language").filter(|l| *l != "auto").map(str::to_owned);
         self.animations = flag("animations", true);
         self.export_options = crate::export_view::from_settings(get);
+        self.updates.apply_settings(s);
         self.ask_before_trash = flag("ask_before_trash", true);
         self.slide_seconds = get("slide_seconds")
             .and_then(|v| v.parse::<f64>().ok())
@@ -2280,6 +2285,9 @@ impl PiccoApp {
             }
             if ui.button(tr!("Command Line")).on_hover_text("picco --help").clicked() {
                 self.show_commands = true;
+            }
+            if ui.button(tr!("Check for Updates")).clicked() {
+                self.updates.check_now(ui.ctx());
             }
             if ui.button(tr!("About Picco")).clicked() {
                 self.show_about = true;
@@ -4075,9 +4083,21 @@ impl PiccoApp {
                 ui.separator();
                 ui.heading(tr!("Files"));
                 ui.checkbox(&mut self.ask_before_trash, tr!("Ask before moving photos to the trash"));
+                ui.separator();
+                ui.heading(tr!("Updates"));
+                let check_updates = self.updates.enabled;
+                ui.checkbox(&mut self.updates.enabled, tr!("Check for new versions once a day")).on_hover_text(tr!(
+                    "Picco asks GitHub for the number of the newest version and tells it nothing about you or your photos"
+                ));
+                ui.horizontal(|ui| {
+                    if ui.add_enabled(!self.updates.checking(), egui::Button::new(tr!("Check Now"))).clicked() {
+                        self.updates.check_now(ctx);
+                    }
+                });
                 // Settings keep at once; the status says so (in the new language).
                 if (self.theme, self.accent, self.animations, self.language.clone(), self.ask_before_trash) != was
                     || self.viewer.backdrop != backdrop
+                    || self.updates.enabled != check_updates
                 {
                     const SAID: [&str; 3] = [
                         tr_mark!("Settings saved and written down. All in order!"),
@@ -4185,6 +4205,11 @@ impl PiccoApp {
                 });
             });
             self.show_commands = open && !ctx.input(|i| i.key_pressed(egui::Key::Escape));
+        }
+
+        // One question at a time.
+        if self.full_paths.is_none() {
+            self.updates.dialog(ctx);
         }
 
         if self.show_about {
@@ -4687,6 +4712,10 @@ impl PiccoApp {
         self.toasts.last()
     }
 
+    pub fn updates(&mut self) -> &mut crate::updates::Updates {
+        &mut self.updates
+    }
+
     pub fn watched(&self) -> &[PathBuf] {
         &self.rules.watched
     }
@@ -4899,6 +4928,7 @@ impl eframe::App for PiccoApp {
         self.take_asked(ctx);
         self.poll_export();
         self.poll_duplicates();
+        self.updates.poll(&mut self.toasts);
         self.poll_folder_picker(ctx);
         self.poll_movie();
         self.thumbs.poll(ctx);

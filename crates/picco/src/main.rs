@@ -29,6 +29,7 @@ mod theme;
 mod thumbs;
 mod toast;
 mod tools;
+mod updates;
 mod viewer;
 
 use std::io::Write;
@@ -55,6 +56,7 @@ fn main() -> eframe::Result {
     // The window comes back at the size it was closed at.
     let settings = picco_core::config::load_settings();
     picco_core::plugins::set(picco_core::config::load_plugins());
+    picco_core::update::clean_up();
     // The interface speaks the chosen language, else the system's.
     i18n::set_language(settings.get("language").map(String::as_str).filter(|l| *l != "auto"));
     let number = |key: &str, default: f32| settings.get(key).and_then(|v| v.parse::<f32>().ok()).unwrap_or(default);
@@ -68,7 +70,7 @@ fn main() -> eframe::Result {
             .with_maximized(settings.get("maximized").is_some_and(|v| v == "true")),
         ..Default::default()
     };
-    eframe::run_native(
+    let result = eframe::run_native(
         "Picco",
         options,
         Box::new(|cc| {
@@ -80,7 +82,9 @@ fn main() -> eframe::Result {
             }
             Ok(Box::new(app))
         }),
-    )
+    );
+    updates::restart();
+    result
 }
 
 /// Does what needs no window; returns the exit code.

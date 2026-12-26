@@ -1785,6 +1785,23 @@ fn settings_come_back_next_time() {
 }
 
 #[test]
+fn offers_a_new_version() {
+    let fixture = Fixture::new("update");
+    let mut harness = harness(&fixture.dir);
+    harness.state_mut().updates().found("99.0.0");
+    harness.run_steps(5);
+    harness.get_by_label("Picco 99.0.0 is out");
+    screenshot(&mut harness, "update");
+    harness.get_by_label("Check for new versions once a day").click();
+    harness.run_steps(2);
+    assert!(!harness.state_mut().updates().enabled);
+    harness.get_by_label("Not Now").click();
+    harness.run_steps(2);
+    assert!(harness.query_by_label("Picco 99.0.0 is out").is_none());
+    assert!(harness.state_mut().updates().waits_a_week());
+}
+
+#[test]
 fn asks_to_write_full_paths() {
     let fixture = Fixture::new("full-paths");
     // Tests run in the crate's folder, where `po` is.

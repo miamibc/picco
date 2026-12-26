@@ -14,7 +14,8 @@ working the other way round.
 
 Picco is small (a single file, no installer needed) and works completely
 offline: nothing is uploaded anywhere, and originals are never touched until
-you press **Save**.
+you press **Save**. The one thing it asks the internet for is the number of the
+newest version, once a day; that can be switched off.
 
 <img src="docs/screenshots/picco-1.webp#gh-dark-mode-only" width="100%" alt="The library: every folder in one continuous ribbon">
 <img src="docs/screenshots/picco-1-light.webp#gh-light-mode-only" width="100%" alt="The library: every folder in one continuous ribbon">
@@ -443,6 +444,13 @@ on the picture also pauses and plays it, and ▶ / ⏸ show when the mouse moves
   library.
 - **Tools → Options…** — theme, animations, language, size and cleanup of the
   thumbnail cache, whether ffmpeg was found. Changes are kept at once.
+- **Updates**: once a day, at the start, Picco asks GitHub whether there is a new
+  version. **Update** downloads it, compares its checksum with the one in the
+  release, puts it in the place of the old one and offers a restart; **Not Now**
+  asks again in a week. Clear **Check for new versions once a day** there or in
+  **Tools → Options…** to switch it off; **Help → Check for Updates** asks at
+  once. It needs `curl`, which Windows, macOS and most Linux systems have. If
+  Picco may not write to its own folder, it offers the download page instead.
 - **Tools → Options… → Format plugins** — programs that open files for Picco:
   extensions against a command. The program gets the path to the photo and
   gives back a picture, on its standard output or in a file, so a plugin can

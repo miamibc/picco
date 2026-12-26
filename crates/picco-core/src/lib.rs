@@ -34,6 +34,7 @@ pub mod raw;
 pub mod rect64;
 pub mod render;
 pub mod thumbnail;
+pub mod update;
 pub mod video;
 pub mod xmp;
 
