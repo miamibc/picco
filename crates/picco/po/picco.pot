@@ -1998,31 +1998,31 @@ msgstr ""
 msgid "Select photos to tag them."
 msgstr ""
 
-#: crates/picco/src/info.rs:219
+#: crates/picco/src/info.rs:221
 msgid "Tag all selected…"
 msgstr ""
 
-#: crates/picco/src/info.rs:219
+#: crates/picco/src/info.rs:221
 msgid "Add a tag…"
 msgstr ""
 
-#: crates/picco/src/info.rs:228 crates/picco/src/plugins_view.rs:54
+#: crates/picco/src/info.rs:230 crates/picco/src/plugins_view.rs:54
 msgid "Add"
 msgstr ""
 
-#: crates/picco/src/info.rs:235
+#: crates/picco/src/info.rs:237
 msgid "No tags yet."
 msgstr ""
 
-#: crates/picco/src/info.rs:244
+#: crates/picco/src/info.rs:246
 msgid "Remove this tag"
 msgstr ""
 
-#: crates/picco/src/info.rs:288
+#: crates/picco/src/info.rs:290
 msgid "Show on OpenStreetMap"
 msgstr ""
 
-#: crates/picco/src/info.rs:338
+#: crates/picco/src/info.rs:340
 msgid "{n} bytes"
 msgstr ""
 

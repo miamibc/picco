@@ -2010,31 +2010,31 @@ msgstr "В этом файле нет данных камеры."
 msgid "Select photos to tag them."
 msgstr "Выделите фото, чтобы поставить теги."
 
-#: crates/picco/src/info.rs:219
+#: crates/picco/src/info.rs:221
 msgid "Tag all selected…"
 msgstr "Тег для всех выделенных…"
 
-#: crates/picco/src/info.rs:219
+#: crates/picco/src/info.rs:221
 msgid "Add a tag…"
 msgstr "Добавить тег…"
 
-#: crates/picco/src/info.rs:228 crates/picco/src/plugins_view.rs:54
+#: crates/picco/src/info.rs:230 crates/picco/src/plugins_view.rs:54
 msgid "Add"
 msgstr "Добавить"
 
-#: crates/picco/src/info.rs:235
+#: crates/picco/src/info.rs:237
 msgid "No tags yet."
 msgstr "Тегов пока нет."
 
-#: crates/picco/src/info.rs:244
+#: crates/picco/src/info.rs:246
 msgid "Remove this tag"
 msgstr "Убрать этот тег"
 
-#: crates/picco/src/info.rs:288
+#: crates/picco/src/info.rs:290
 msgid "Show on OpenStreetMap"
 msgstr "Показать на OpenStreetMap"
 
-#: crates/picco/src/info.rs:338
+#: crates/picco/src/info.rs:340
 msgid "{n} bytes"
 msgstr "{n} байт"
 

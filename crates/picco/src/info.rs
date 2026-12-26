@@ -216,6 +216,8 @@ impl InfoPanel {
         ui.horizontal(|ui| {
             let field = ui.add(
                 egui::TextEdit::singleline(&mut self.new_tag)
+                    // Keeps the focus when the histogram appears above it.
+                    .id(egui::Id::unique("new tag"))
                     .hint_text(if targets.len() > 1 { tr!("Tag all selected…") } else { tr!("Add a tag…") })
                     .desired_width(160.0),
             );
